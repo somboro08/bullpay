@@ -1,7 +1,30 @@
 import {ActivityItem, AuthMethod} from './types';
+import {DEFAULT_API_BASE_URL} from './nativeBridge';
 
-// Emulateur Android -> localhost:8080 (remplacer par l'URL HTTPS de production en release)
-export const API_BASE_URL = 'http://10.0.2.2:8080';
+let currentApiBaseUrl = DEFAULT_API_BASE_URL;
+
+export function setApiBaseUrl(url: string): void {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  currentApiBaseUrl = cleaned || DEFAULT_API_BASE_URL;
+}
+
+export function getApiBaseUrl(): string {
+  return currentApiBaseUrl;
+}
+
+export async function checkBackendHealth(baseUrl = currentApiBaseUrl): Promise<boolean> {
+  const url = baseUrl.trim().replace(/\/+$/, '') || DEFAULT_API_BASE_URL;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`${url}/healthz`, {signal: controller.signal});
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 export async function registerDevice(
   customerRef: string,
@@ -17,7 +40,7 @@ export async function registerDevice(
   if (publicKeyPem?.trim()) {
     payload.public_key_pem = publicKeyPem.trim();
   }
-  const res = await fetch(`${API_BASE_URL}/v1/devices/register`, {
+  const res = await fetch(`${currentApiBaseUrl}/v1/devices/register`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload),
@@ -36,7 +59,7 @@ export async function fetchCustomerActivity(
     qs.set('status', status);
   }
   const res = await fetch(
-    `${API_BASE_URL}/v1/customers/${encodeURIComponent(customerRef.trim())}/activity?${qs.toString()}`,
+    `${currentApiBaseUrl}/v1/customers/${encodeURIComponent(customerRef.trim())}/activity?${qs.toString()}`,
   );
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -58,11 +81,14 @@ export async function confirmPayment(
   if (pinProof?.trim()) {
     payload.pin_proof = pinProof.trim();
   }
-  const res = await fetch(`${API_BASE_URL}/v1/payments/requests/${encodeURIComponent(paymentId)}/confirm`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload),
-  });
+  const res = await fetch(
+    `${currentApiBaseUrl}/v1/payments/requests/${encodeURIComponent(paymentId)}/confirm`,
+    {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    },
+  );
   if (!res.ok) {
     let message = `Validation impossible (HTTP ${res.status})`;
     try {
@@ -77,11 +103,14 @@ export async function confirmPayment(
 }
 
 export async function rejectPayment(paymentId: string, reason = 'user_cancelled'): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/v1/payments/requests/${encodeURIComponent(paymentId)}/reject`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({reason}),
-  });
+  const res = await fetch(
+    `${currentApiBaseUrl}/v1/payments/requests/${encodeURIComponent(paymentId)}/reject`,
+    {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({reason}),
+    },
+  );
   if (!res.ok) {
     throw new Error(`Refus impossible (HTTP ${res.status})`);
   }

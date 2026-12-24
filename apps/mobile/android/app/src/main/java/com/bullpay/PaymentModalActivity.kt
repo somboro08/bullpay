@@ -33,7 +33,10 @@ class PaymentModalActivity : AppCompatActivity() {
 
     private val io = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val apiBaseUrl = "http://10.0.2.2:8080" // Emulateur Android -> localhost:8080
+    private val apiBaseUrl: String
+        get() = getSharedPreferences(BullpayBridgeModule.PREFS_NAME, MODE_PRIVATE)
+            .getString(BullpayBridgeModule.KEY_API_BASE_URL, BullpayBridgeModule.DEFAULT_API_URL)
+            ?.trimEnd('/') ?: BullpayBridgeModule.DEFAULT_API_URL
 
     private lateinit var paymentId: String
     private var requireDigits = false

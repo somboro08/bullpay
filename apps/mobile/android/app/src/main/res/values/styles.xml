@@ -2,8 +2,10 @@
 <resources>
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/bp_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@color/bp_bg</item>
         <item name="android:navigationBarColor">@color/bp_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="BullpayModalWindowAnimation">

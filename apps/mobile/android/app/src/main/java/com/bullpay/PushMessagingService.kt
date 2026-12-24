@@ -67,9 +67,14 @@ class PushMessagingService : FirebaseMessagingService() {
         prefs.edit().putString("fcm_token", token).apply()
         val customerRef = prefs.getString("customer_ref", null) ?: return
 
+        val apiBaseUrl = prefs.getString(
+            BullpayBridgeModule.KEY_API_BASE_URL,
+            BullpayBridgeModule.DEFAULT_API_URL
+        )?.trimEnd('/') ?: BullpayBridgeModule.DEFAULT_API_URL
+
         Thread {
             try {
-                val url = java.net.URL("http://10.0.2.2:8080/v1/devices/register")
+                val url = java.net.URL("$apiBaseUrl/v1/devices/register")
                 val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
