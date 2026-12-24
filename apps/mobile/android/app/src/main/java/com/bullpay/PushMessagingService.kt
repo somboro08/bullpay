@@ -63,7 +63,36 @@ class PushMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        // TODO: envoyer le nouveau token au backend POST /v1/devices/register
+        val prefs = getSharedPreferences("bullpay_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("fcm_token", token).apply()
+        val customerRef = prefs.getString("customer_ref", null) ?: return
+
+        Thread {
+            try {
+                val url = java.net.URL("http://10.0.2.2:8080/v1/devices/register")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val payload = org.json.JSONObject().apply {
+                    put("customer_ref", customerRef)
+                    put("platform", "android")
+                    put("push_token", token)
+                    try {
+                        put("public_key_pem", BiometricAuthHelper.getOrCreatePublicKeyPem())
+                    } catch (_: Exception) {
+                        // Clé matérielle optionnelle si l'appareil n'a pas de verrou sécurisé
+                    }
+                }
+                java.io.OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                conn.responseCode
+            } catch (_: Exception) {
+                // Retry lors de la prochaine ouverture de l'application
+            }
+        }.start()
     }
 
     private fun ensureHighPriorityChannel() {

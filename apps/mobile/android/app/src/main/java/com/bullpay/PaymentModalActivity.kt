@@ -104,17 +104,42 @@ class PaymentModalActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // En production : déclencher ici androidx.biometric.BiometricPrompt avant l'appel API.
-            setButtonsEnabled(btnReject, btnApprove, false)
-            submitDecision(
-                approve = true,
-                digits = digits,
-                formContainer = formContainer,
-                resultContainer = resultContainer,
-                tvResultTitle = tvResultTitle,
-                tvResultSub = tvResultSub,
-                tvError = tvError
-            ) { setButtonsEnabled(btnReject, btnApprove, true) }
+            val payloadToSign = "$paymentId|$digits|biometric"
+            BiometricAuthHelper.authenticateAndSign(
+                activity = this,
+                title = "Confirmer le paiement",
+                subtitle = "${tvMerchant.text} · ${tvAmount.text}",
+                payloadToSign = payloadToSign,
+                onSuccess = { signatureBase64, method ->
+                    setButtonsEnabled(btnReject, btnApprove, false)
+                    submitDecision(
+                        approve = true,
+                        digits = digits,
+                        authMethod = method,
+                        pinProof = signatureBase64,
+                        formContainer = formContainer,
+                        resultContainer = resultContainer,
+                        tvResultTitle = tvResultTitle,
+                        tvResultSub = tvResultSub,
+                        tvError = tvError
+                    ) { setButtonsEnabled(btnReject, btnApprove, true) }
+                },
+                onFallbackPin = {
+                    setButtonsEnabled(btnReject, btnApprove, false)
+                    submitDecision(
+                        approve = true,
+                        digits = digits,
+                        authMethod = "pin",
+                        pinProof = "",
+                        formContainer = formContainer,
+                        resultContainer = resultContainer,
+                        tvResultTitle = tvResultTitle,
+                        tvResultSub = tvResultSub,
+                        tvError = tvError
+                    ) { setButtonsEnabled(btnReject, btnApprove, true) }
+                },
+                onError = { msg -> showError(tvError, msg) }
+            )
         }
     }
 
@@ -182,6 +207,8 @@ class PaymentModalActivity : AppCompatActivity() {
     private fun submitDecision(
         approve: Boolean,
         digits: String,
+        authMethod: String = "pin",
+        pinProof: String = "",
         formContainer: LinearLayout,
         resultContainer: LinearLayout,
         tvResultTitle: TextView,
@@ -202,7 +229,10 @@ class PaymentModalActivity : AppCompatActivity() {
                 val payload = JSONObject().apply {
                     if (approve) {
                         put("digits", digits)
-                        put("auth_method", "pin")
+                        put("auth_method", authMethod)
+                        if (pinProof.isNotEmpty()) {
+                            put("pin_proof", pinProof)
+                        }
                     } else {
                         put("reason", "user_cancelled")
                     }
