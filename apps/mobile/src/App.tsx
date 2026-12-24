@@ -46,7 +46,7 @@ import {
   requestAndSetupNotifications,
   saveDeviceConfig,
 } from './nativeBridge';
-import {colors, radius} from './theme';
+import {colors, radius, spacing, typography} from './theme';
 import {ActivityItem, PaymentStatus} from './types';
 
 type Tab = 'activity' | 'device';
@@ -105,7 +105,6 @@ export default function App() {
 
   const btnScale = useRef(new Animated.Value(1)).current;
 
-  // Initial load from Android SharedPreferences
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -279,9 +278,9 @@ export default function App() {
   if (step === 'loading') {
     return (
       <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="light-content" backgroundColor={colors.bg} translucent={false} />
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgCanvas} translucent={false} />
         <View style={styles.centerScreen}>
-          <ActivityIndicator size="large" color={colors.yellow} />
+          <ActivityIndicator size="large" color={colors.accentPrimary} />
         </View>
       </SafeAreaView>
     );
@@ -290,10 +289,10 @@ export default function App() {
   if (step === 'auth') {
     return (
       <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="light-content" backgroundColor={colors.bg} translucent={false} />
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgCanvas} translucent={false} />
         <ScrollView contentContainerStyle={styles.onboardingScroll} keyboardShouldPersistTaps="handled">
           <View style={styles.badgeLg}>
-            <Wallet3 size={34} color={colors.yellow} variant="Bold" />
+            <Wallet3 size={34} color={colors.accentPrimary} variant="Bold" />
           </View>
           <Text style={styles.onboardingTitle}>Bienvenue sur Bullpay</Text>
           <Text style={styles.onboardingSub}>
@@ -302,9 +301,9 @@ export default function App() {
           </Text>
 
           <View style={styles.cardBlock}>
-            <Text style={styles.sectionYellow}>Numéro de téléphone</Text>
+            <Text style={styles.sectionAccent}>Numéro de téléphone</Text>
             <View style={styles.inputCapsule}>
-              <Call size={18} color={colors.yellow} variant="Bold" />
+              <Call size={18} color={colors.accentPrimary} variant="Bold" />
               <TextInput
                 style={styles.input}
                 value={customerRef}
@@ -322,16 +321,16 @@ export default function App() {
             <Pressable
               style={styles.inlineLink}
               onPress={() => setShowServerInput(prev => !prev)}>
-              <Setting2 size={16} color={colors.textMuted} variant="Bold" />
+              <Setting2 size={16} color={colors.accentSecondary} variant="Bold" />
               <Text style={styles.inlineLinkText}>
                 {showServerInput ? 'Masquer le serveur backend' : 'Configurer le serveur backend'}
               </Text>
             </Pressable>
 
             {showServerInput && (
-              <View style={{gap: 8}}>
+              <View style={{gap: spacing.buttonGap}}>
                 <View style={styles.inputCapsule}>
-                  <CloudConnection size={18} color={colors.textMuted} variant="Bold" />
+                  <CloudConnection size={18} color={colors.textSecondary} variant="Bold" />
                   <TextInput
                     style={styles.input}
                     value={apiUrl}
@@ -373,10 +372,10 @@ export default function App() {
   if (step === 'notifications') {
     return (
       <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="light-content" backgroundColor={colors.bg} translucent={false} />
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgCanvas} translucent={false} />
         <ScrollView contentContainerStyle={styles.onboardingScroll}>
           <View style={styles.badgeLg}>
-            <Notification size={34} color={colors.yellow} variant="Bold" />
+            <Notification size={34} color={colors.accentPrimary} variant="Bold" />
           </View>
           <Text style={styles.onboardingTitle}>Activer les notifications</Text>
           <Text style={styles.onboardingSub}>
@@ -386,37 +385,41 @@ export default function App() {
 
           <View style={styles.cardBlock}>
             <View style={styles.featureRow}>
-              <ShieldTick size={20} color={colors.yellow} variant="Bold" />
+              <ShieldTick size={20} color={colors.accentPrimary} variant="Bold" />
               <Text style={styles.featureText}>
                 100 % standard Android (aucune permission intrusive).
               </Text>
             </View>
+            <View style={styles.divider} />
             <View style={styles.featureRow}>
-              <FingerScan size={20} color={colors.yellow} variant="Bold" />
+              <FingerScan size={20} color={colors.accentPrimary} variant="Bold" />
               <Text style={styles.featureText}>
                 Validation par empreinte / Face ID directement au tap.
               </Text>
             </View>
+            <View style={styles.divider} />
             <View style={styles.featureRow}>
-              <Call size={20} color={colors.yellow} variant="Bold" />
+              <Call size={20} color={colors.accentSecondary} variant="Bold" />
               <Text style={styles.featureText}>Numéro associé : {customerRef}</Text>
             </View>
           </View>
 
           {authError && <Text style={styles.errorText}>{authError}</Text>}
 
-          <Pressable
-            style={[styles.pillBtn, {width: '100%'}, loading && {opacity: 0.7}]}
-            onPress={() => handleActivateNotifications(true)}
-            disabled={loading}>
-            <Text style={styles.pillBtnText}>
-              {loading ? 'Activation…' : 'Activer les notifications'}
-            </Text>
-          </Pressable>
+          <View style={{width: '100%', gap: spacing.buttonGap}}>
+            <Pressable
+              style={[styles.pillBtn, {width: '100%'}, loading && {opacity: 0.7}]}
+              onPress={() => handleActivateNotifications(true)}
+              disabled={loading}>
+              <Text style={styles.pillBtnText}>
+                {loading ? 'Activation…' : 'Activer les notifications'}
+              </Text>
+            </Pressable>
 
-          <Pressable style={styles.ghostBtn} onPress={() => setStep('app')}>
-            <Text style={styles.ghostBtnText}>Accéder à l’historique sans activer</Text>
-          </Pressable>
+            <Pressable style={styles.secondaryBtn} onPress={() => setStep('app')}>
+              <Text style={styles.secondaryBtnText}>Accéder à l’historique sans activer</Text>
+            </Pressable>
+          </View>
         </ScrollView>
       </SafeAreaView>
     );
@@ -424,13 +427,13 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bg} translucent={false} />
+      <StatusBar barStyle="light-content" backgroundColor={colors.bgCanvas} translucent={false} />
 
       {/* App Bar dédiée et protégée de la barre d'état */}
       <View style={styles.appBar}>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
           <View style={styles.appBarLogo}>
-            <Wallet3 size={18} color={colors.yellowInk} variant="Bold" />
+            <Wallet3 size={18} color={colors.btnPrimaryFg} variant="Bold" />
           </View>
           <View>
             <Text style={styles.appBarTitle}>Bullpay</Text>
@@ -442,23 +445,23 @@ export default function App() {
           <View
             style={[
               styles.notifBadge,
-              {backgroundColor: notificationsActive ? colors.yellowBadge : '#2B1D1D'},
+              {backgroundColor: notificationsActive ? colors.accentPrimarySoft : colors.dangerSoft},
             ]}>
             <Notification
               size={14}
-              color={notificationsActive ? colors.yellow : colors.danger}
+              color={notificationsActive ? colors.accentPrimary : colors.danger}
               variant="Bold"
             />
             <Text
               style={[
                 styles.notifBadgeText,
-                {color: notificationsActive ? colors.yellow : colors.danger},
+                {color: notificationsActive ? colors.accentPrimary : colors.danger},
               ]}>
               {notificationsActive ? 'Actif' : 'Inactif'}
             </Text>
           </View>
           <Pressable style={styles.iconBtn} onPress={handleLogout}>
-            <LogoutCurve size={18} color={colors.textMuted} variant="Bold" />
+            <LogoutCurve size={18} color={colors.textSecondary} variant="Bold" />
           </Pressable>
         </View>
       </View>
@@ -470,11 +473,11 @@ export default function App() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={colors.yellow}
+            tintColor={colors.accentPrimary}
           />
         }>
         {tab === 'activity' ? (
-          <View style={{gap: 14}}>
+          <View style={{gap: spacing.sectionGap}}>
             {!notificationsActive && (
               <Pressable
                 style={styles.warnBanner}
@@ -494,7 +497,7 @@ export default function App() {
                 style={styles.pendingBanner}
                 onPress={() => handleOpenPendingPayment(pendingItem)}>
                 <View style={styles.badgeSm}>
-                  <Timer1 size={20} color={colors.yellow} variant="Bold" />
+                  <Timer1 size={20} color={colors.accentPrimary} variant="Bold" />
                 </View>
                 <View style={{flex: 1}}>
                   <Text style={styles.pendingTitle}>Validation requise</Text>
@@ -518,42 +521,48 @@ export default function App() {
                 </Text>
               </View>
               <View style={styles.summaryCountPill}>
-                <TickCircle size={16} color={colors.success} variant="Bold" />
+                <TickCircle size={16} color={colors.accentPrimary} variant="Bold" />
                 <Text style={styles.summaryCountText}>{approvedStats.count} validée(s)</Text>
               </View>
             </View>
 
-            <View style={styles.inputCapsule}>
-              <SearchNormal1 size={18} color={colors.textMuted} variant="Bold" />
-              <TextInput
-                style={styles.input}
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Rechercher un marchand ou une référence…"
-                placeholderTextColor={colors.textMuted}
-              />
-            </View>
+            <View style={{gap: spacing.buttonGap}}>
+              <View style={styles.inputCapsule}>
+                <SearchNormal1 size={18} color={colors.textMuted} variant="Bold" />
+                <TextInput
+                  style={styles.input}
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Rechercher un marchand ou une référence…"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}>
-              {(['ALL', 'APPROVED', 'PENDING', 'REJECTED', 'EXPIRED'] as Filter[]).map(st => (
-                <Pressable
-                  key={st}
-                  style={[styles.filterChip, filter === st && styles.filterChipActive]}
-                  onPress={() => setFilter(st)}>
-                  <Text style={[styles.filterChipText, filter === st && {color: colors.yellowInk}]}>
-                    {st === 'ALL' ? 'Tout' : STATUS_LABEL[st]}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}>
+                {(['ALL', 'APPROVED', 'PENDING', 'REJECTED', 'EXPIRED'] as Filter[]).map(st => (
+                  <Pressable
+                    key={st}
+                    style={[styles.filterChip, filter === st && styles.filterChipActive]}
+                    onPress={() => setFilter(st)}>
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        filter === st && {color: colors.btnPrimaryFg},
+                      ]}>
+                      {st === 'ALL' ? 'Tout' : STATUS_LABEL[st]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
 
             {filteredItems.length === 0 ? (
               <View style={styles.emptyWrap}>
                 <View style={styles.badgeLg}>
-                  <DocumentText size={32} color={colors.yellow} variant="Bold" />
+                  <DocumentText size={32} color={colors.accentPrimary} variant="Bold" />
                 </View>
                 <Text style={styles.emptyTitle}>Aucune transaction affichée</Text>
                 <Text style={styles.emptySub}>
@@ -564,150 +573,160 @@ export default function App() {
                 </Pressable>
               </View>
             ) : (
-              <View style={{gap: 10}}>
-                {filteredItems.map(item => (
-                  <Pressable
-                    key={item.id}
-                    style={styles.activityCard}
-                    onPress={() =>
-                      item.status === 'PENDING'
-                        ? handleOpenPendingPayment(item)
-                        : setDetailItem(item)
-                    }>
-                    <View style={styles.badgeSm}>
-                      {item.status === 'APPROVED' ? (
-                        <TickCircle size={20} color={colors.success} variant="Bold" />
-                      ) : item.status === 'PENDING' ? (
-                        <Timer1 size={20} color={colors.yellow} variant="Bold" />
-                      ) : (
-                        <CloseCircle size={20} color={colors.danger} variant="Bold" />
-                      )}
-                    </View>
-                    <View style={{flex: 1}}>
-                      <Text style={styles.settingTitle}>{item.merchant_name}</Text>
-                      <Text style={styles.accountSub} numberOfLines={1}>
-                        {item.description}
-                      </Text>
-                      <Text style={styles.dateSub}>
-                        {formatDate(item.resolved_at || item.created_at)}
-                      </Text>
-                    </View>
-                    <View style={{alignItems: 'flex-end'}}>
-                      <Text style={styles.amountText}>
-                        {item.amount_minor.toLocaleString('fr-FR')} {item.currency}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.statusTag,
-                          {
-                            color:
-                              item.status === 'APPROVED'
-                                ? colors.success
-                                : item.status === 'PENDING'
-                                  ? colors.yellowText
-                                  : colors.danger,
-                          },
-                        ]}>
-                        {STATUS_LABEL[item.status]}
-                      </Text>
-                    </View>
-                  </Pressable>
+              <View style={styles.groupedList}>
+                {filteredItems.map((item, idx) => (
+                  <React.Fragment key={item.id}>
+                    {idx > 0 && <View style={styles.divider} />}
+                    <Pressable
+                      style={styles.activityRow}
+                      onPress={() =>
+                        item.status === 'PENDING'
+                          ? handleOpenPendingPayment(item)
+                          : setDetailItem(item)
+                      }>
+                      <View style={styles.badgeSm}>
+                        {item.status === 'APPROVED' ? (
+                          <TickCircle size={20} color={colors.accentPrimary} variant="Bold" />
+                        ) : item.status === 'PENDING' ? (
+                          <Timer1 size={20} color={colors.warning} variant="Bold" />
+                        ) : (
+                          <CloseCircle size={20} color={colors.danger} variant="Bold" />
+                        )}
+                      </View>
+                      <View style={{flex: 1}}>
+                        <Text style={styles.settingTitle}>{item.merchant_name}</Text>
+                        <Text style={styles.accountSub} numberOfLines={1}>
+                          {item.description}
+                        </Text>
+                        <Text style={styles.dateSub}>
+                          {formatDate(item.resolved_at || item.created_at)}
+                        </Text>
+                      </View>
+                      <View style={{alignItems: 'flex-end'}}>
+                        <Text style={styles.amountText}>
+                          {item.amount_minor.toLocaleString('fr-FR')} {item.currency}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.statusTag,
+                            {
+                              color:
+                                item.status === 'APPROVED'
+                                  ? colors.accentPrimary
+                                  : item.status === 'PENDING'
+                                    ? colors.warning
+                                    : colors.danger,
+                            },
+                          ]}>
+                          {STATUS_LABEL[item.status]}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </React.Fragment>
                 ))}
               </View>
             )}
           </View>
         ) : (
-          <View style={{gap: 14}}>
+          <View style={{gap: spacing.sectionGap}}>
             <Text style={styles.pageTitle}>Appareil & Connexion</Text>
 
-            <View style={styles.accountCard}>
-              <View style={styles.badgeSm}>
-                <ShieldTick size={20} color={colors.yellow} variant="Bold" />
+            <View style={styles.groupedList}>
+              <View style={styles.settingRow}>
+                <View style={styles.badgeSm}>
+                  <ShieldTick size={20} color={colors.accentPrimary} variant="Bold" />
+                </View>
+                <View style={{flex: 1}}>
+                  <Text style={styles.settingTitle}>Clé matérielle ECDSA</Text>
+                  <Text style={styles.accountSub}>
+                    {hasHardwareKey
+                      ? 'Paire de clés Android Keystore prête'
+                      : 'Générée lors de l’activation'}
+                  </Text>
+                </View>
               </View>
-              <View style={{flex: 1}}>
-                <Text style={styles.accountTitle}>Clé matérielle ECDSA</Text>
-                <Text style={styles.accountSub}>
-                  {hasHardwareKey
-                    ? 'Paire de clés Android Keystore prête'
-                    : 'Générée lors de l’activation'}
+
+              <View style={styles.divider} />
+
+              <View style={styles.settingRow}>
+                <View style={styles.badgeSm}>
+                  <Notification size={20} color={colors.accentPrimary} variant="Bold" />
+                </View>
+                <View style={{flex: 1}}>
+                  <Text style={styles.settingTitle}>Notifications heads-up</Text>
+                  <Text style={styles.accountSub}>
+                    {notificationsActive
+                      ? 'Canal haute priorité actif'
+                      : 'Permission requise pour les paiements'}
+                  </Text>
+                </View>
+                <Pressable
+                  style={styles.miniPillBtn}
+                  onPress={() =>
+                    notificationsActive
+                      ? openSystemNotificationSettings()
+                      : handleActivateNotifications(false)
+                  }>
+                  <Text style={styles.miniPillText}>
+                    {notificationsActive ? 'Réglages' : 'Activer'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.settingRow}>
+                <View style={styles.badgeSm}>
+                  <FingerScan size={20} color={colors.accentPrimary} variant="Bold" />
+                </View>
+                <View style={{flex: 1}}>
+                  <Text style={styles.settingTitle}>Validation biométrique</Text>
+                  <Text style={styles.accountSub}>Empreinte / Face ID par défaut</Text>
+                </View>
+                <Switch
+                  value={biometricLock}
+                  onValueChange={setBiometricLock}
+                  trackColor={{false: colors.bgSurfaceElevated, true: colors.accentPrimary}}
+                  thumbColor={biometricLock ? colors.btnPrimaryBg : colors.textSecondary}
+                />
+              </View>
+            </View>
+
+            <View style={{gap: spacing.buttonGap}}>
+              <Text style={styles.sectionAccent}>Numéro vérifié</Text>
+              <View style={styles.inputCapsule}>
+                <Call size={18} color={colors.textMuted} variant="Bold" />
+                <TextInput
+                  style={styles.input}
+                  value={customerRef}
+                  onChangeText={setCustomerRef}
+                  placeholder="+2290102030405"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="phone-pad"
+                />
+              </View>
+
+              <Text style={styles.sectionAccent}>Serveur backend</Text>
+              <View style={styles.inputCapsule}>
+                <CloudConnection size={18} color={colors.textMuted} variant="Bold" />
+                <TextInput
+                  style={styles.input}
+                  value={apiUrl}
+                  onChangeText={setApiUrl}
+                  placeholder="http://10.0.2.2:8080"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+              {fcmToken ? (
+                <Text style={styles.tokenHint} numberOfLines={1}>
+                  Token push : {fcmToken}
                 </Text>
-              </View>
+              ) : null}
             </View>
 
-            <View style={styles.settingRow}>
-              <View style={styles.badgeSm}>
-                <Notification size={20} color={colors.yellow} variant="Bold" />
-              </View>
-              <View style={{flex: 1}}>
-                <Text style={styles.settingTitle}>Notifications heads-up</Text>
-                <Text style={styles.accountSub}>
-                  {notificationsActive
-                    ? 'Canal haute priorité actif'
-                    : 'Permission requise pour les paiements'}
-                </Text>
-              </View>
-              <Pressable
-                style={styles.miniPillBtn}
-                onPress={() =>
-                  notificationsActive
-                    ? openSystemNotificationSettings()
-                    : handleActivateNotifications(false)
-                }>
-                <Text style={styles.miniPillText}>
-                  {notificationsActive ? 'Réglages' : 'Activer'}
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.settingRow}>
-              <View style={styles.badgeSm}>
-                <FingerScan size={20} color={colors.yellow} variant="Bold" />
-              </View>
-              <View style={{flex: 1}}>
-                <Text style={styles.settingTitle}>Validation biométrique</Text>
-                <Text style={styles.accountSub}>Empreinte / Face ID par défaut</Text>
-              </View>
-              <Switch
-                value={biometricLock}
-                onValueChange={setBiometricLock}
-                trackColor={{false: '#2B2B2E', true: colors.yellow}}
-                thumbColor={biometricLock ? colors.yellowInk : '#A1A1A6'}
-              />
-            </View>
-
-            <Text style={styles.sectionYellow}>Numéro vérifié</Text>
-            <View style={styles.inputCapsule}>
-              <Call size={18} color={colors.textMuted} variant="Bold" />
-              <TextInput
-                style={styles.input}
-                value={customerRef}
-                onChangeText={setCustomerRef}
-                placeholder="+2290102030405"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="phone-pad"
-              />
-            </View>
-
-            <Text style={styles.sectionYellow}>Serveur backend</Text>
-            <View style={styles.inputCapsule}>
-              <CloudConnection size={18} color={colors.textMuted} variant="Bold" />
-              <TextInput
-                style={styles.input}
-                value={apiUrl}
-                onChangeText={setApiUrl}
-                placeholder="http://10.0.2.2:8080"
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            </View>
-            {fcmToken ? (
-              <Text style={styles.tokenHint} numberOfLines={1}>
-                Token push : {fcmToken}
-              </Text>
-            ) : null}
-
-            <Animated.View style={{transform: [{scale: btnScale}], marginTop: 4}}>
+            <Animated.View style={{transform: [{scale: btnScale}]}}>
               <Pressable
                 style={[styles.pillBtn, {width: '100%'}, loading && {opacity: 0.7}]}
                 onPressIn={onPressIn}
@@ -744,7 +763,7 @@ export default function App() {
             </Text>
             <Text style={styles.accountSub}>{detailItem?.description}</Text>
 
-            <View style={styles.detailDivider} />
+            <View style={styles.divider} />
             <View style={styles.detailRow}>
               <Text style={styles.detailKey}>Statut</Text>
               <Text style={styles.detailVal}>
@@ -763,7 +782,7 @@ export default function App() {
             </View>
 
             <Pressable
-              style={[styles.pillBtn, {width: '100%', marginTop: 14}]}
+              style={[styles.pillBtn, {width: '100%', marginTop: 8}]}
               onPress={() => setDetailItem(null)}>
               <Text style={styles.pillBtnText}>Fermer</Text>
             </Pressable>
@@ -775,7 +794,7 @@ export default function App() {
       <View style={styles.syncBar}>
         <CloudConnection
           size={16}
-          color={backendOnline === false ? colors.danger : colors.success}
+          color={backendOnline === false ? colors.danger : colors.accentPrimary}
           variant="Bold"
         />
         <Text style={styles.syncText}>{syncText}</Text>
@@ -787,11 +806,11 @@ export default function App() {
           <View style={[styles.navPill, tab === 'activity' && styles.navPillActive]}>
             <DocumentText
               size={18}
-              color={tab === 'activity' ? colors.text : colors.textMuted}
+              color={tab === 'activity' ? colors.textPrimary : colors.textMuted}
               variant="Bold"
             />
           </View>
-          <Text style={[styles.navLabel, tab === 'activity' && {color: colors.text}]}>
+          <Text style={[styles.navLabel, tab === 'activity' && {color: colors.textPrimary}]}>
             Historique
           </Text>
         </Pressable>
@@ -800,11 +819,11 @@ export default function App() {
           <View style={[styles.navPill, tab === 'device' && styles.navPillActive]}>
             <AddSquare
               size={18}
-              color={tab === 'device' ? colors.text : colors.textMuted}
+              color={tab === 'device' ? colors.textPrimary : colors.textMuted}
               variant="Bold"
             />
           </View>
-          <Text style={[styles.navLabel, tab === 'device' && {color: colors.text}]}>
+          <Text style={[styles.navLabel, tab === 'device' && {color: colors.textPrimary}]}>
             Appareil
           </Text>
         </Pressable>
@@ -814,70 +833,73 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: {flex: 1, backgroundColor: colors.bg},
+  safe: {flex: 1, backgroundColor: colors.bgCanvas},
   centerScreen: {flex: 1, alignItems: 'center', justifyContent: 'center'},
   onboardingScroll: {
     flexGrow: 1,
-    paddingHorizontal: 22,
+    paddingHorizontal: spacing.containerNarrow,
     paddingVertical: 32,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 14,
+    gap: 16,
   },
-  onboardingTitle: {color: colors.text, fontSize: 24, fontWeight: '700', textAlign: 'center'},
+  onboardingTitle: {
+    ...typography.h1,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
   onboardingSub: {
-    color: colors.textMuted,
-    fontSize: 14,
-    lineHeight: 20,
+    ...typography.body,
+    color: colors.textSecondary,
     textAlign: 'center',
     marginBottom: 8,
   },
   cardBlock: {
     width: '100%',
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    gap: 12,
+    borderColor: colors.borderSubtle,
+    padding: spacing.cardPadding,
+    gap: spacing.buttonGap,
   },
-  featureRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  featureText: {color: colors.text, fontSize: 13.5, flex: 1, lineHeight: 19},
+  featureRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4},
+  featureText: {...typography.body, color: colors.textPrimary, flex: 1},
+  divider: {height: 1, backgroundColor: colors.borderSubtle},
   inlineLink: {flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4},
-  inlineLinkText: {color: colors.textMuted, fontSize: 13, fontWeight: '600'},
+  inlineLinkText: {...typography.caption, color: colors.accentSecondary, fontWeight: '600'},
   secondaryBtn: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingVertical: 10,
+    height: spacing.buttonHeight,
+    backgroundColor: colors.btnSecondaryBg,
+    borderRadius: radius.pill,
+    paddingHorizontal: 20,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  secondaryBtnText: {color: colors.text, fontSize: 13, fontWeight: '600'},
-  ghostBtn: {paddingVertical: 10},
-  ghostBtnText: {color: colors.textMuted, fontSize: 13.5, fontWeight: '600'},
-  errorText: {color: colors.danger, fontSize: 13, fontWeight: '600'},
+  secondaryBtnText: {...typography.item, color: colors.btnSecondaryFg},
+  errorText: {...typography.caption, color: colors.danger, fontWeight: '600'},
 
   appBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screenX,
     paddingTop: 10,
     paddingBottom: 12,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.bgCanvas,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.borderSubtle,
   },
   appBarLogo: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: colors.yellow,
+    backgroundColor: colors.btnPrimaryBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  appBarTitle: {color: colors.text, fontSize: 17, fontWeight: '700'},
-  appBarSub: {color: colors.textMuted, fontSize: 12},
+  appBarTitle: {...typography.subtitle, color: colors.textPrimary},
+  appBarSub: {...typography.caption, color: colors.textSecondary},
   notifBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -886,189 +908,195 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
-  notifBadgeText: {fontSize: 12, fontWeight: '700'},
+  notifBadgeText: {...typography.caption, fontWeight: '600'},
   iconBtn: {
     width: 34,
     height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bgSurface,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
   },
 
-  scroll: {flexGrow: 1, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24},
-  pageTitle: {color: colors.text, fontSize: 22, fontWeight: '700'},
+  scroll: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.screenX,
+    paddingTop: 16,
+    paddingBottom: 28,
+  },
+  pageTitle: {...typography.h1, color: colors.textPrimary},
 
   badgeSm: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.yellowBadge,
+    width: 42,
+    height: 42,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bgSurfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeLg: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: colors.yellowBadge,
+    width: 72,
+    height: 72,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentPrimarySoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
   },
 
   warnBanner: {
-    backgroundColor: '#231618',
+    backgroundColor: colors.dangerSoft,
     borderWidth: 1,
     borderColor: colors.danger,
-    borderRadius: radius.lg,
-    padding: 12,
+    borderRadius: radius.card,
+    padding: spacing.cardPadding,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  warnTitle: {color: colors.danger, fontSize: 14, fontWeight: '700'},
+  warnTitle: {...typography.item, color: colors.danger, fontWeight: '600'},
 
   pendingBanner: {
-    backgroundColor: colors.yellowTint,
+    backgroundColor: colors.accentPrimaryTint,
     borderWidth: 1,
-    borderColor: colors.yellow,
-    borderRadius: radius.lg,
-    padding: 12,
+    borderColor: colors.accentPrimary,
+    borderRadius: radius.card,
+    padding: spacing.cardPadding,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  pendingTitle: {color: colors.yellow, fontSize: 14, fontWeight: '700'},
+  pendingTitle: {...typography.item, color: colors.accentPrimary, fontWeight: '600'},
   miniPillBtn: {
-    backgroundColor: colors.yellow,
+    backgroundColor: colors.btnPrimaryBg,
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: radius.pill,
   },
-  miniPillText: {color: colors.yellowInk, fontWeight: '700', fontSize: 13},
+  miniPillText: {...typography.caption, color: colors.btnPrimaryFg, fontWeight: '600'},
 
   summaryCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
+    borderColor: colors.borderSubtle,
+    padding: spacing.cardPadding,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  summaryLabel: {color: colors.textMuted, fontSize: 12.5, fontWeight: '600'},
-  summaryValue: {color: colors.text, fontSize: 20, fontWeight: '700', marginTop: 2},
+  summaryLabel: {...typography.caption, color: colors.textSecondary},
+  summaryValue: {
+    ...typography.h1,
+    fontSize: 22,
+    lineHeight: 28,
+    color: colors.textPrimary,
+    marginTop: 2,
+  },
   summaryCountPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#162820',
-    paddingHorizontal: 10,
+    backgroundColor: colors.accentPrimarySoft,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.pill,
   },
-  summaryCountText: {color: colors.success, fontSize: 12.5, fontWeight: '700'},
+  summaryCountText: {...typography.caption, color: colors.accentPrimary, fontWeight: '600'},
 
   filterRow: {gap: 8, paddingVertical: 2},
   filterChip: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgSurface,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderSubtle,
   },
-  filterChipActive: {backgroundColor: colors.yellow, borderColor: colors.yellow},
-  filterChipText: {color: colors.textMuted, fontSize: 12.5, fontWeight: '600'},
+  filterChipActive: {backgroundColor: colors.btnPrimaryBg, borderColor: colors.btnPrimaryBg},
+  filterChipText: {...typography.caption, color: colors.textSecondary, fontWeight: '500'},
 
-  activityCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 13,
+  groupedList: {
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    overflow: 'hidden',
+  },
+  activityRow: {
+    padding: spacing.cardPadding,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  amountText: {color: colors.text, fontSize: 14.5, fontWeight: '700'},
-  statusTag: {fontSize: 11.5, fontWeight: '700', marginTop: 2},
-  dateSub: {color: colors.textMuted, fontSize: 11.5, marginTop: 2},
+  amountText: {...typography.item, color: colors.textPrimary, fontWeight: '600'},
+  statusTag: {...typography.caption, fontWeight: '600', marginTop: 2},
+  dateSub: {...typography.caption, color: colors.textMuted, marginTop: 2},
 
-  emptyWrap: {alignItems: 'center', paddingTop: 28, paddingHorizontal: 16, gap: 10},
-  emptyTitle: {color: colors.text, fontSize: 19, fontWeight: '700', textAlign: 'center'},
-  emptySub: {color: colors.textMuted, fontSize: 13.5, lineHeight: 20, textAlign: 'center'},
+  emptyWrap: {alignItems: 'center', paddingTop: 24, paddingHorizontal: spacing.screenX, gap: 10},
+  emptyTitle: {...typography.subtitle, color: colors.textPrimary, textAlign: 'center'},
+  emptySub: {...typography.body, color: colors.textSecondary, textAlign: 'center'},
 
   pillBtn: {
-    marginTop: 8,
-    backgroundColor: colors.yellow,
+    height: spacing.buttonHeight,
+    backgroundColor: colors.btnPrimaryBg,
     borderRadius: radius.pill,
-    paddingVertical: 14,
     paddingHorizontal: 26,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  pillBtnText: {color: colors.yellowInk, fontSize: 15.5, fontWeight: '700'},
+  pillBtnText: {...typography.item, color: colors.btnPrimaryFg, fontWeight: '600'},
 
-  accountCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  accountTitle: {color: colors.text, fontSize: 16, fontWeight: '700'},
-  accountSub: {color: colors.textMuted, fontSize: 13, marginTop: 2},
+  accountSub: {...typography.body, fontSize: 13, lineHeight: 18, color: colors.textSecondary},
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
+    gap: 12,
+    padding: spacing.cardPadding,
   },
-  settingTitle: {color: colors.text, fontSize: 15.5, fontWeight: '600'},
-  sectionYellow: {color: colors.yellowText, fontSize: 13.5, fontWeight: '700', marginTop: 4},
+  settingTitle: {...typography.item, color: colors.textPrimary},
+  sectionAccent: {...typography.caption, color: colors.accentPrimary, fontWeight: '600'},
   inputCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: colors.surfaceStrong,
+    backgroundColor: colors.bgSurfaceElevated,
     borderRadius: radius.pill,
     paddingHorizontal: 16,
-    paddingVertical: 6,
+    height: 50,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderSubtle,
   },
-  input: {flex: 1, color: colors.text, fontSize: 15, paddingVertical: 8},
-  tokenHint: {color: colors.textMuted, fontSize: 11.5},
+  input: {...typography.body, flex: 1, color: colors.textPrimary, paddingVertical: 8},
+  tokenHint: {...typography.caption, color: colors.textMuted},
 
   detailBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'center',
-    padding: 20,
+    padding: spacing.containerNarrow,
   },
   detailCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.media,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderSubtle,
     padding: 20,
-    gap: 8,
+    gap: 10,
   },
-  detailTitle: {color: colors.text, fontSize: 18, fontWeight: '700'},
-  detailAmount: {color: colors.yellow, fontSize: 22, fontWeight: '700'},
-  detailDivider: {height: 1, backgroundColor: colors.border, marginVertical: 6},
+  detailTitle: {...typography.subtitle, color: colors.textPrimary},
+  detailAmount: {...typography.h1, color: colors.accentPrimary},
   detailRow: {flexDirection: 'row', justifyContent: 'space-between', gap: 12},
-  detailKey: {color: colors.textMuted, fontSize: 13},
-  detailVal: {color: colors.text, fontSize: 13, fontWeight: '600', flexShrink: 1, textAlign: 'right'},
+  detailKey: {...typography.body, color: colors.textSecondary},
+  detailVal: {
+    ...typography.body,
+    color: colors.textPrimary,
+    fontWeight: '500',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
 
   syncBar: {
     flexDirection: 'row',
@@ -1077,20 +1105,20 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.bgCanvas,
   },
-  syncText: {color: colors.textMuted, fontSize: 12.5, fontWeight: '500'},
+  syncText: {...typography.caption, color: colors.textMuted},
   bottomNav: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgSurface,
     paddingTop: 8,
     paddingBottom: 14,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: colors.borderSubtle,
   },
   navItem: {flex: 1, alignItems: 'center', gap: 4},
   navPill: {paddingHorizontal: 22, paddingVertical: 6, borderRadius: radius.pill},
-  navPillActive: {backgroundColor: colors.yellowBadge},
-  navLabel: {color: colors.textMuted, fontSize: 12, fontWeight: '600'},
+  navPillActive: {backgroundColor: colors.bgSurfaceElevated},
+  navLabel: {...typography.caption, color: colors.textMuted, fontWeight: '500'},
 });

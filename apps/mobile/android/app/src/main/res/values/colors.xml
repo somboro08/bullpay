@@ -1,24 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Bullpay — Style de référence : noir-gris mat & jaune ambré -->
-    <color name="bp_bg">#0D0D0D</color>
-    <color name="bp_surface_top">#19191B</color>
-    <color name="bp_surface_bottom">#121213</color>
-    <color name="bp_input_bg">#1A1A1C</color>
-    <color name="bp_border">#2B2B2E</color>
-    <color name="bp_border_subtle">#222225</color>
+    <!-- Bullpay Design System (Kimi + Meta + Flex) -->
+    <color name="bp_bg">#0F120F</color>
+    <color name="bp_surface_top">#1B1F1C</color>
+    <color name="bp_surface_bottom">#151815</color>
+    <color name="bp_input_bg">#242628</color>
+    <color name="bp_border">#14FFFFFF</color>
+    <color name="bp_border_subtle">#14FFFFFF</color>
 
-    <color name="bp_text">#FFFFFF</color>
-    <color name="bp_text_secondary">#A1A1A6</color>
-    <color name="bp_text_muted">#84848A</color>
+    <color name="bp_text">#F5F5F5</color>
+    <color name="bp_text_secondary">#9CA3AF</color>
+    <color name="bp_text_muted">#8E9297</color>
 
-    <color name="bp_yellow">#FFC107</color>
-    <color name="bp_yellow_text">#F5C13A</color>
-    <color name="bp_yellow_tint">#2B2205</color>
-    <color name="bp_yellow_badge">#332908</color>
-    <color name="bp_yellow_ink">#0D0D0D</color>
+    <!-- Bouton pilule principal (Kimi) & Accentuation principale (Flex) -->
+    <color name="bp_yellow">#EDEDED</color>
+    <color name="bp_yellow_text">#22C55E</color>
+    <color name="bp_yellow_tint">#1422C55E</color>
+    <color name="bp_yellow_badge">#2422C55E</color>
+    <color name="bp_yellow_ink">#0A0A0A</color>
 
-    <color name="bp_success">#3DD68C</color>
-    <color name="bp_danger">#F06A78</color>
-    <color name="bp_danger_ripple">#1AF06A78</color>
+    <color name="bp_success">#22C55E</color>
+    <color name="bp_danger">#EF4444</color>
+    <color name="bp_danger_ripple">#1AEF4444</color>
 </resources>

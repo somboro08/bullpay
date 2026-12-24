@@ -17,7 +17,7 @@ import {
   CloseCircle,
 } from 'iconsax-react-native';
 import {confirmPayment, rejectPayment} from '../api';
-import {colors, radius} from '../theme';
+import {colors, radius, spacing, typography} from '../theme';
 import {ActivityItem, AuthMethod} from '../types';
 
 interface Props {
@@ -81,8 +81,6 @@ export function ConfirmPaymentModal({payment, biometricEnabled, onClose, onResol
     setSubmitting(true);
     setError(null);
     try {
-      // En production : appeler ici androidx.biometric.BiometricPrompt / Face ID
-      // et joindre la signature matérielle (Keystore / Secure Enclave).
       await confirmPayment(payment.id, digits, authMethod);
       setResult('approved');
       onResolved();
@@ -120,14 +118,14 @@ export function ConfirmPaymentModal({payment, biometricEnabled, onClose, onResol
           {result ? (
             <View style={styles.resultBox}>
               {result === 'approved' ? (
-                <TickCircle size={52} color={colors.success} variant="Bold" />
+                <TickCircle size={52} color={colors.accentPrimary} variant="Bold" />
               ) : (
                 <CloseCircle size={52} color={colors.danger} variant="Bold" />
               )}
               <Text
                 style={[
                   styles.resultTitle,
-                  {color: result === 'approved' ? colors.success : colors.danger},
+                  {color: result === 'approved' ? colors.accentPrimary : colors.danger},
                 ]}>
                 {result === 'approved' ? 'Paiement confirmé' : 'Paiement refusé'}
               </Text>
@@ -141,14 +139,14 @@ export function ConfirmPaymentModal({payment, biometricEnabled, onClose, onResol
             <>
               <View style={styles.head}>
                 <View style={styles.badge}>
-                  <ShieldTick size={22} color={colors.yellow} variant="Bold" />
+                  <ShieldTick size={22} color={colors.accentPrimary} variant="Bold" />
                 </View>
                 <View style={{flex: 1}}>
                   <Text style={styles.merchant}>{payment.merchant_name}</Text>
                   <Text style={styles.desc}>{payment.description}</Text>
                 </View>
                 <View style={styles.timerPill}>
-                  <Clock size={12} color={colors.yellowText} variant="Bold" />
+                  <Clock size={12} color={colors.accentPrimary} variant="Bold" />
                   <Text style={styles.timerText}>{formatCountdown(payment.expires_at, nowMs)}</Text>
                 </View>
               </View>
@@ -200,13 +198,13 @@ export function ConfirmPaymentModal({payment, biometricEnabled, onClose, onResol
                   onPress={() => setAuthMethod('biometric')}>
                   <FingerScan
                     size={16}
-                    color={authMethod === 'biometric' ? colors.yellow : colors.textMuted}
+                    color={authMethod === 'biometric' ? colors.accentPrimary : colors.textMuted}
                     variant="Bold"
                   />
                   <Text
                     style={[
                       styles.methodText,
-                      authMethod === 'biometric' && {color: colors.yellow},
+                      authMethod === 'biometric' && {color: colors.accentPrimary},
                     ]}>
                     Biométrie
                   </Text>
@@ -216,10 +214,14 @@ export function ConfirmPaymentModal({payment, biometricEnabled, onClose, onResol
                   onPress={() => setAuthMethod('pin')}>
                   <Lock1
                     size={16}
-                    color={authMethod === 'pin' ? colors.yellow : colors.textMuted}
+                    color={authMethod === 'pin' ? colors.accentPrimary : colors.textMuted}
                     variant="Bold"
                   />
-                  <Text style={[styles.methodText, authMethod === 'pin' && {color: colors.yellow}]}>
+                  <Text
+                    style={[
+                      styles.methodText,
+                      authMethod === 'pin' && {color: colors.accentPrimary},
+                    ]}>
                     Code PIN
                   </Text>
                 </Pressable>
@@ -256,91 +258,104 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'flex-end',
-    padding: 16,
+    padding: spacing.screenX,
   },
   sheet: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: 26,
-    padding: 22,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.media,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: 20,
     gap: 16,
   },
   head: {flexDirection: 'row', alignItems: 'center', gap: 12},
   badge: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.yellowBadge,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentPrimarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  merchant: {color: colors.text, fontSize: 15, fontWeight: '700'},
-  desc: {color: colors.textMuted, fontSize: 12.5, marginTop: 2},
+  merchant: {...typography.item, color: colors.textPrimary, fontWeight: '600'},
+  desc: {...typography.caption, color: colors.textSecondary, marginTop: 2},
   timerPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgSurfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
-  timerText: {color: colors.yellowText, fontSize: 11.5, fontWeight: '700', fontVariant: ['tabular-nums']},
-  amount: {color: colors.text, fontSize: 34, fontWeight: '700', fontVariant: ['tabular-nums']},
-  currency: {color: colors.textMuted, fontSize: 16, fontWeight: '600'},
+  timerText: {
+    ...typography.caption,
+    color: colors.accentPrimary,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  amount: {
+    ...typography.h1,
+    fontSize: 32,
+    lineHeight: 38,
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  currency: {...typography.subtitle, color: colors.textSecondary},
   digitsBlock: {alignItems: 'center', gap: 10, paddingVertical: 6},
-  sectionLabel: {color: colors.yellowText, fontSize: 12.5, fontWeight: '700'},
+  sectionLabel: {...typography.caption, color: colors.accentPrimary, fontWeight: '600'},
   digitsRow: {flexDirection: 'row', gap: 14},
   digitBox: {
     width: 62,
     height: 62,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
+    borderRadius: radius.card,
+    backgroundColor: colors.bgSurfaceElevated,
+    borderWidth: 1,
     borderColor: colors.borderStrong,
-    color: colors.text,
+    color: colors.textPrimary,
     fontSize: 26,
     fontWeight: '700',
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
-  methodRow: {flexDirection: 'row', gap: 10},
+  methodRow: {flexDirection: 'row', gap: spacing.buttonGap},
   methodChip: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 40,
+    height: 42,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgSurfaceElevated,
   },
   methodChipActive: {
-    backgroundColor: colors.yellowBadge,
+    backgroundColor: colors.accentPrimarySoft,
     borderWidth: 1,
-    borderColor: colors.yellow,
+    borderColor: colors.accentPrimary,
   },
-  methodText: {color: colors.textMuted, fontSize: 13, fontWeight: '600'},
-  errorText: {color: colors.danger, fontSize: 12.5, textAlign: 'center', fontWeight: '600'},
-  actions: {flexDirection: 'row', gap: 10, marginTop: 4},
+  methodText: {...typography.caption, color: colors.textSecondary, fontWeight: '600'},
+  errorText: {...typography.caption, color: colors.danger, textAlign: 'center', fontWeight: '600'},
+  actions: {flexDirection: 'row', gap: spacing.buttonGap, marginTop: 4},
   btnGhost: {
     flex: 1,
-    height: 50,
+    height: spacing.buttonHeight,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.btnSecondaryBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnGhostText: {color: colors.text, fontSize: 14.5, fontWeight: '700'},
+  btnGhostText: {...typography.item, color: colors.btnSecondaryFg},
   btnPrimary: {
     flex: 1.3,
-    height: 50,
+    height: spacing.buttonHeight,
     borderRadius: radius.pill,
-    backgroundColor: colors.yellow,
+    backgroundColor: colors.btnPrimaryBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnPrimaryText: {color: colors.yellowInk, fontSize: 14.5, fontWeight: '700'},
+  btnPrimaryText: {...typography.item, color: colors.btnPrimaryFg, fontWeight: '600'},
   resultBox: {alignItems: 'center', paddingVertical: 28, gap: 10},
-  resultTitle: {fontSize: 20, fontWeight: '700'},
-  resultSub: {color: colors.textMuted, fontSize: 13},
+  resultTitle: {...typography.subtitle, fontSize: 20},
+  resultSub: {...typography.body, color: colors.textSecondary},
 });
