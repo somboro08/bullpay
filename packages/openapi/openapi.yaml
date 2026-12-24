@@ -49,7 +49,69 @@ paths:
               schema:
                 $ref: "#/components/schemas/Device"
 
+  /v1/customers/{customer_ref}/activity:
+    get:
+      summary: Fil d'activité des paiements d'un utilisateur mobile
+      security: []
+      parameters:
+        - name: customer_ref
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Liste paginée de vues publiques
+
+  /v1/payments/stats:
+    get:
+      summary: Statistiques agrégées des paiements (KPIs dashboard)
+      responses:
+        "200":
+          description: KPIs et volumes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentStats"
+
   /v1/payments/requests:
+    get:
+      summary: Lister les demandes de paiement avec filtres
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: customer_ref
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Liste paginée de demandes
     post:
       summary: Créer une demande de paiement (Push-to-Pay + lien universel)
       parameters:
@@ -90,6 +152,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicPaymentView"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/payments/requests/{id}/details:
+    get:
+      summary: Détail complet d'un paiement et écritures comptables en partie double
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: Paiement et écritures ledger associées
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -143,6 +218,79 @@ paths:
         "409":
           description: Session déjà traitée ou expirée
 
+  /v1/ledger/entries:
+    get:
+      summary: Lister les écritures comptables en partie double et vérifier l'équilibre
+      parameters:
+        - name: payment_id
+          in: query
+          schema:
+            type: string
+        - name: account_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        "200":
+          description: Écritures ledger et totaux DEBIT/CREDIT
+
+  /v1/webhooks/deliveries:
+    get:
+      summary: Historique des tentatives de livraison webhook
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Liste des livraisons webhook
+
+  /v1/merchants:
+    get:
+      summary: Lister les marchands (admin ou marchand courant)
+      security:
+        - AdminApiKey: []
+        - MerchantApiKey: []
+      responses:
+        "200":
+          description: Liste des marchands (sans secret brut)
+    post:
+      summary: Créer un marchand et générer ses clés API/webhook (usage admin)
+      security:
+        - AdminApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMerchantRequest"
+      responses:
+        "201":
+          description: Marchand créé avec clés affichées une seule fois
+
+  /v1/merchants/{id}/rotate-key:
+    post:
+      summary: Régénérer la clé API d'un marchand
+      security:
+        - AdminApiKey: []
+        - MerchantApiKey: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Nouvelle clé API retournée une seule fois
+
 webhooks:
   payment.succeeded:
     post:
@@ -169,6 +317,10 @@ components:
       type: apiKey
       in: header
       name: X-API-Key
+    AdminApiKey:
+      type: apiKey
+      in: header
+      name: X-Admin-Key
 
   parameters:
     PaymentId:
@@ -363,6 +515,41 @@ components:
           format: date-time
         data:
           $ref: "#/components/schemas/PaymentRequest"
+
+    PaymentStats:
+      type: object
+      properties:
+        total_count:
+          type: integer
+        pending_count:
+          type: integer
+        approved_count:
+          type: integer
+        rejected_count:
+          type: integer
+        expired_count:
+          type: integer
+        approved_volume_minor:
+          type: integer
+          format: int64
+        fees_volume_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+
+    CreateMerchantRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        default_webhook:
+          type: string
+          format: uri
+        is_verified:
+          type: boolean
+          default: false
 
     ErrorResponse:
       type: object

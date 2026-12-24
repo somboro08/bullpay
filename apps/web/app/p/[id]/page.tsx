@@ -1,6 +1,6 @@
 'use client';
 
-import {ArrowRight, ShieldTick} from 'iconsax-react';
+import {ArrowRight, Clock, ShieldTick} from 'iconsax-react';
 import {useParams} from 'next/navigation';
 import {useEffect, useState} from 'react';
 
@@ -18,11 +18,24 @@ interface PaymentView {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080';
 
+function formatCountdown(expiresAt: string, nowMs: number): string {
+  const diff = Math.max(0, Math.floor((new Date(expiresAt).getTime() - nowMs) / 1000));
+  const m = Math.floor(diff / 60);
+  const s = diff % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export default function PaymentFallbackPage() {
   const params = useParams<{id: string}>();
   const paymentId = params.id;
   const [payment, setPayment] = useState<PaymentView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(Date.now());
+
+  useEffect(() => {
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
 
   useEffect(() => {
     if (!paymentId) return;
@@ -88,13 +101,25 @@ export default function PaymentFallbackPage() {
           </div>
         </div>
 
-        <h1 className="bp-amount" style={{marginBottom: 22}}>
+        <h1 className="bp-amount" style={{marginBottom: 14}}>
           {payment.amount_minor.toLocaleString('fr-FR')}
           <span className="bp-currency">{payment.currency}</span>
         </h1>
 
+        {payment.status === 'PENDING' && (
+          <div className="bp-timer-pill">
+            <Clock size={14} color="#F5C13A" variant="Bold" />
+            Expire dans {formatCountdown(payment.expires_at, nowMs)}
+          </div>
+        )}
+
         {payment.status === 'PENDING' ? (
           <>
+            {payment.require_digits_match && (
+              <p className="bp-hint" style={{marginTop: 0, marginBottom: 14, color: 'var(--bp-yellow-text)'}}>
+                Vérification à 2 chiffres requise dans l’application Bullpay.
+              </p>
+            )}
             <a href={payment.deep_link} className="bp-btn-primary">
               Valider dans Bullpay
               <ArrowRight size={17} color="#0D0D0D" variant="Bold" />

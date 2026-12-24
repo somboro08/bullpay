@@ -79,12 +79,31 @@ npx @openapitools/openapi-generator-cli generate \
   -i packages/openapi/openapi.yaml -g go -o sdks/go
 ```
 
+## Démarrer avec PostgreSQL 16 + Redis 7 (Docker Compose)
+
+```bash
+docker compose up -d
+cd apps/api
+cp .env.example .env
+# Chargez les variables d'environnement puis :
+DATABASE_URL="postgres://bullpay:bullpay_dev_password@localhost:5432/bullpay?sslmode=disable" \
+REDIS_URL="redis://localhost:6379/0" \
+go run ./cmd/server
+```
+
+Sans `DATABASE_URL` / `REDIS_URL`, l'API bascule automatiquement sur les implémentations en mémoire pour faciliter le développement local et les tests.
+
+## Fonctionnalités ajoutées
+
+- **PostgreSQL (`pgx/v5`)** : migrations automatiques (`001_init.sql`, `002_enhancements.sql`), idempotence persistée, verrous `FOR UPDATE` et écritures comptables en partie double (`ledger_entries` avec frais `PLATFORM_FEE_BPS`).
+- **Redis (`go-redis/v9`)** : file de webhooks durable avec retry exponentiel et DLQ (`bullpay:webhooks:dlq`), rate-limiting atomique Lua (`429` + en-têtes `X-RateLimit-*`) et expiration automatique (`bullpay:payments:expiry`) déclenchant `payment.expired`.
+- **Dashboard Web (`/dashboard`)** : KPIs en temps réel, tableau des transactions filtrable/recherchable, panneau de détail avec écritures comptables et actions de simulation, gestion marchands & rotation de clés API, onglet Grand livre & Webhooks.
+- **App Mobile (`apps/mobile/src`)** : fil d'activité synchronisé avec filtres et recherche, bannière de validation en attente, modal de confirmation flottant à 2 chiffres + sélecteur Biométrie/PIN (`ConfirmPaymentModal.tsx`).
+
 ## Prochaines étapes vers la production
 
-1. Brancher `apps/api/internal/payments` sur **PostgreSQL** (`pgx`) avec `migrations/001_init.sql` et écritures `ledger_entries` en partie double.
-2. Ajouter **Redis** pour les files de webhooks durables, le rate-limiting et l'expiration automatique.
-3. Configurer `FCM_PROJECT_ID` et un token OAuth2 de compte de service Firebase (et APNs HTTP/2 pour iOS).
-4. Ajouter `androidx.biometric.BiometricPrompt` + signature matérielle **Android Keystore / iOS Secure Enclave** avant l'appel `/confirm`.
-5. Renseigner `ANDROID_SHA256_FINGERPRINTS` et `APPLE_APP_ID` pour activer les App Links et Universal Links.
-6. Brancher les rails de règlement réels (Mobile Money, cartes, wallet interne).
-# bullpay
+1. Configurer `FCM_PROJECT_ID` et un token OAuth2 de compte de service Firebase (et APNs HTTP/2 pour iOS).
+2. Brancher `androidx.biometric.BiometricPrompt` + signature matérielle **Android Keystore / iOS Secure Enclave** avant l'appel `/confirm`.
+3. Renseigner `ANDROID_SHA256_FINGERPRINTS` et `APPLE_APP_ID` pour activer les App Links et Universal Links.
+4. Brancher les rails de règlement réels (Mobile Money, cartes, wallet interne).
+5. Remplacer les clés de démo (`DEV_MERCHANT_API_KEY`, `ADMIN_API_KEY`) et restreindre CORS en production.

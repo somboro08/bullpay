@@ -43,6 +43,36 @@ export interface PublicPaymentView {
   expires_at: string;
 }
 
+export interface LedgerEntry {
+  id: number;
+  payment_request_id: string;
+  account_id: string;
+  direction: 'DEBIT' | 'CREDIT';
+  amount_minor: number;
+  currency: string;
+  created_at: string;
+}
+
+export interface PaymentStats {
+  total_count: number;
+  pending_count: number;
+  approved_count: number;
+  rejected_count: number;
+  expired_count: number;
+  approved_volume_minor: number;
+  fees_volume_minor: number;
+  currency: string;
+}
+
+export interface MerchantSummary {
+  id: string;
+  name: string;
+  api_key_prefix: string;
+  default_webhook?: string;
+  is_verified: boolean;
+  created_at: string;
+}
+
 export interface BullpayOptions {
   baseUrl: string;
   /** À fournir UNIQUEMENT côté serveur (Node/Edge). Ne jamais exposer dans le navigateur ! */
@@ -86,6 +116,39 @@ export class BullpayClient {
     return (await res.json()) as PaymentRequest;
   }
 
+  /** Côté serveur : liste les demandes de paiement du marchand authentifié. */
+  async listPayments(params: {status?: PaymentStatus; q?: string; limit?: number; offset?: number} = {}): Promise<{items: PaymentRequest[]; total: number}> {
+    if (!this.apiKey) {
+      throw new Error('apiKey est requis pour listPayments (usage serveur uniquement).');
+    }
+    const qs = new URLSearchParams();
+    if (params.status) qs.set('status', params.status);
+    if (params.q) qs.set('q', params.q);
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.offset) qs.set('offset', String(params.offset));
+    const res = await fetch(`${this.baseUrl}/v1/payments/requests?${qs.toString()}`, {
+      headers: {'X-API-Key': this.apiKey},
+    });
+    if (!res.ok) {
+      throw new Error(`Bullpay list failed (${res.status})`);
+    }
+    return (await res.json()) as {items: PaymentRequest[]; total: number};
+  }
+
+  /** Côté serveur : récupère les KPIs agrégés du marchand. */
+  async getStats(): Promise<PaymentStats> {
+    if (!this.apiKey) {
+      throw new Error('apiKey est requis pour getStats (usage serveur uniquement).');
+    }
+    const res = await fetch(`${this.baseUrl}/v1/payments/stats`, {
+      headers: {'X-API-Key': this.apiKey},
+    });
+    if (!res.ok) {
+      throw new Error(`Bullpay stats failed (${res.status})`);
+    }
+    return (await res.json()) as PaymentStats;
+  }
+
   /** Public (web ou mobile) : récupère l'état d'une session de paiement. */
   async getPublicPayment(id: string): Promise<PublicPaymentView> {
     const res = await fetch(`${this.baseUrl}/v1/payments/requests/${encodeURIComponent(id)}`);
@@ -93,6 +156,15 @@ export class BullpayClient {
       throw new Error(`Bullpay lookup failed (${res.status})`);
     }
     return (await res.json()) as PublicPaymentView;
+  }
+
+  /** Mobile : récupère le fil d'activité public d'un utilisateur. */
+  async getCustomerActivity(customerRef: string, limit = 50): Promise<{items: PublicPaymentView[]; total: number}> {
+    const res = await fetch(`${this.baseUrl}/v1/customers/${encodeURIComponent(customerRef)}/activity?limit=${limit}`);
+    if (!res.ok) {
+      throw new Error(`Bullpay activity failed (${res.status})`);
+    }
+    return (await res.json()) as {items: PublicPaymentView[]; total: number};
   }
 
   /**

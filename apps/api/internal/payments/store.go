@@ -1,11 +1,14 @@
 package payments
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,18 +24,24 @@ const (
 )
 
 var (
-	ErrNotFound         = errors.New("payment request not found")
-	ErrAlreadyResolved  = errors.New("payment request already resolved")
-	ErrExpired          = errors.New("payment request expired")
-	ErrInvalidDigits    = errors.New("confirmation digits do not match")
-	ErrInvalidInput     = errors.New("invalid payment input")
+	ErrNotFound        = errors.New("payment request not found")
+	ErrAlreadyResolved = errors.New("payment request already resolved")
+	ErrExpired         = errors.New("payment request expired")
+	ErrInvalidDigits   = errors.New("confirmation digits do not match")
+	ErrInvalidInput    = errors.New("invalid payment input")
+	ErrMerchantMissing = errors.New("merchant not found")
 )
 
 type Merchant struct {
-	ID            string
-	Name          string
-	APIKey        string
-	WebhookSecret string
+	ID             string
+	Name           string
+	APIKey         string
+	APIKeyHash     string
+	APIKeyPrefix   string
+	WebhookSecret  string
+	DefaultWebhook string
+	IsVerified     bool
+	CreatedAt      time.Time
 }
 
 type Device struct {
@@ -46,6 +55,7 @@ type PaymentRequest struct {
 	ID                 string     `json:"id"`
 	Status             Status     `json:"status"`
 	AmountMinor        int64      `json:"amount_minor"`
+	FeeMinor           int64      `json:"fee_minor,omitempty"`
 	Currency           string     `json:"currency"`
 	MerchantID         string     `json:"merchant_id"`
 	MerchantName       string     `json:"merchant_name"`
@@ -54,6 +64,8 @@ type PaymentRequest struct {
 	CustomerRef        string     `json:"customer_ref,omitempty"`
 	RequireDigitsMatch bool       `json:"-"`
 	ConfirmDigits      string     `json:"confirm_digits,omitempty"`
+	AuthMethod         string     `json:"auth_method,omitempty"`
+	RejectReason       string     `json:"reject_reason,omitempty"`
 	WebhookURL         string     `json:"-"`
 	PaymentURL         string     `json:"payment_url"`
 	DeepLink           string     `json:"deep_link"`
@@ -63,17 +75,19 @@ type PaymentRequest struct {
 	ResolvedAt         *time.Time `json:"resolved_at,omitempty"`
 }
 
-// PublicView exposes only safe fields needed by the floating mobile modal and web fallback.
+// PublicView exposes only safe fields needed by the floating mobile modal, activity feed, and web fallback.
 type PublicView struct {
-	ID                 string    `json:"id"`
-	Status             Status    `json:"status"`
-	AmountMinor        int64     `json:"amount_minor"`
-	Currency           string    `json:"currency"`
-	MerchantName       string    `json:"merchant_name"`
-	Description        string    `json:"description"`
-	DeepLink           string    `json:"deep_link"`
-	RequireDigitsMatch bool      `json:"require_digits_match"`
-	ExpiresAt          time.Time `json:"expires_at"`
+	ID                 string     `json:"id"`
+	Status             Status     `json:"status"`
+	AmountMinor        int64      `json:"amount_minor"`
+	Currency           string     `json:"currency"`
+	MerchantName       string     `json:"merchant_name"`
+	Description        string     `json:"description"`
+	DeepLink           string     `json:"deep_link"`
+	RequireDigitsMatch bool       `json:"require_digits_match"`
+	ExpiresAt          time.Time  `json:"expires_at"`
+	CreatedAt          time.Time  `json:"created_at,omitempty"`
+	ResolvedAt         *time.Time `json:"resolved_at,omitempty"`
 }
 
 func (p PaymentRequest) ToPublicView() PublicView {
@@ -87,6 +101,8 @@ func (p PaymentRequest) ToPublicView() PublicView {
 		DeepLink:           p.DeepLink,
 		RequireDigitsMatch: p.RequireDigitsMatch,
 		ExpiresAt:          p.ExpiresAt,
+		CreatedAt:          p.CreatedAt,
+		ResolvedAt:         p.ResolvedAt,
 	}
 }
 
@@ -103,23 +119,40 @@ type CreateInput struct {
 }
 
 type Store struct {
-	mu           sync.RWMutex
-	requests     map[string]*PaymentRequest
-	idempotency  map[string]string // merchantID + ":" + key -> paymentID
-	devices      map[string]Device // customerRef -> latest device
-	webBaseURL   string
-	deepLinkBase string
-	now          func() time.Time
+	mu             sync.RWMutex
+	requests       map[string]*PaymentRequest
+	idempotency    map[string]string // merchantID + ":" + key -> paymentID
+	devices        map[string]Device // customerRef -> latest device
+	merchants      map[string]Merchant
+	ledger         []LedgerEntry
+	nextLedgerID   int64
+	webBaseURL     string
+	deepLinkBase   string
+	platformFeeBPS int64
+	now            func() time.Time
 }
+
+var _ Repository = (*Store)(nil)
 
 func NewStore(webBaseURL, deepLinkScheme string) *Store {
 	return &Store{
 		requests:     make(map[string]*PaymentRequest),
 		idempotency:  make(map[string]string),
 		devices:      make(map[string]Device),
+		merchants:    make(map[string]Merchant),
+		nextLedgerID: 1,
 		webBaseURL:   strings.TrimRight(webBaseURL, "/"),
 		deepLinkBase: deepLinkScheme + "://pay/",
 		now:          func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// SetPlatformFeeBPS configures the platform fee rate in basis points (100 bps = 1%).
+func (s *Store) SetPlatformFeeBPS(bps int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if bps >= 0 && bps <= 1000 {
+		s.platformFeeBPS = bps
 	}
 }
 
@@ -130,7 +163,23 @@ func (s *Store) SetClock(fn func() time.Time) {
 	s.now = fn
 }
 
-func (s *Store) RegisterDevice(customerRef, platform, pushToken string) (Device, error) {
+// SeedMerchant registers a merchant (used for dev bootstrap and tests).
+func (s *Store) SeedMerchant(m Merchant) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m.APIKeyHash == "" && m.APIKey != "" {
+		m.APIKeyHash = HashAPIKey(m.APIKey)
+	}
+	if m.APIKeyPrefix == "" && m.APIKey != "" {
+		m.APIKeyPrefix = KeyPrefix(m.APIKey)
+	}
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = s.now()
+	}
+	s.merchants[m.ID] = m
+}
+
+func (s *Store) RegisterDevice(_ context.Context, customerRef, platform, pushToken string) (Device, error) {
 	customerRef = strings.TrimSpace(customerRef)
 	platform = strings.ToLower(strings.TrimSpace(platform))
 	pushToken = strings.TrimSpace(pushToken)
@@ -150,15 +199,123 @@ func (s *Store) RegisterDevice(customerRef, platform, pushToken string) (Device,
 	return dev, nil
 }
 
-func (s *Store) LookupDevice(customerRef string) (Device, bool) {
+func (s *Store) LookupDevice(_ context.Context, customerRef string) (Device, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	dev, ok := s.devices[strings.TrimSpace(customerRef)]
-	return dev, ok
+	return dev, ok, nil
+}
+
+func (s *Store) AuthenticateMerchant(_ context.Context, apiKey string) (Merchant, bool, error) {
+	key := strings.TrimSpace(apiKey)
+	if key == "" {
+		return Merchant{}, false, nil
+	}
+	hash := HashAPIKey(key)
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, m := range s.merchants {
+		if m.APIKeyHash != "" && subtle.ConstantTimeCompare([]byte(hash), []byte(m.APIKeyHash)) == 1 {
+			return m, true, nil
+		}
+	}
+	return Merchant{}, false, nil
+}
+
+func (s *Store) MerchantByID(_ context.Context, id string) (Merchant, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	m, ok := s.merchants[id]
+	return m, ok, nil
+}
+
+func (s *Store) ListMerchants(_ context.Context) ([]MerchantSummary, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]MerchantSummary, 0, len(s.merchants))
+	for _, m := range s.merchants {
+		out = append(out, MerchantSummary{
+			ID:             m.ID,
+			Name:           m.Name,
+			APIKeyPrefix:   m.APIKeyPrefix,
+			DefaultWebhook: m.DefaultWebhook,
+			IsVerified:     m.IsVerified,
+			CreatedAt:      m.CreatedAt,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+func (s *Store) CreateMerchant(_ context.Context, in CreateMerchantInput) (CreatedMerchant, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return CreatedMerchant{}, fmt.Errorf("%w: name is required", ErrInvalidInput)
+	}
+	rawKey := "bp_live_" + randomHex(16)
+	secret := "whsec_" + randomHex(16)
+	now := s.now()
+	m := Merchant{
+		ID:             "mrc_" + randomHex(6),
+		Name:           name,
+		APIKey:         rawKey,
+		APIKeyHash:     HashAPIKey(rawKey),
+		APIKeyPrefix:   KeyPrefix(rawKey),
+		WebhookSecret:  secret,
+		DefaultWebhook: strings.TrimSpace(in.DefaultWebhook),
+		IsVerified:     in.IsVerified,
+		CreatedAt:      now,
+	}
+
+	s.mu.Lock()
+	s.merchants[m.ID] = m
+	s.mu.Unlock()
+
+	return CreatedMerchant{
+		MerchantSummary: MerchantSummary{
+			ID:             m.ID,
+			Name:           m.Name,
+			APIKeyPrefix:   m.APIKeyPrefix,
+			DefaultWebhook: m.DefaultWebhook,
+			IsVerified:     m.IsVerified,
+			CreatedAt:      m.CreatedAt,
+		},
+		APIKey:        rawKey,
+		WebhookSecret: secret,
+	}, nil
+}
+
+func (s *Store) RotateMerchantKey(_ context.Context, merchantID string) (CreatedMerchant, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.merchants[merchantID]
+	if !ok {
+		return CreatedMerchant{}, ErrMerchantMissing
+	}
+	rawKey := "bp_live_" + randomHex(16)
+	m.APIKey = rawKey
+	m.APIKeyHash = HashAPIKey(rawKey)
+	m.APIKeyPrefix = KeyPrefix(rawKey)
+	s.merchants[merchantID] = m
+
+	return CreatedMerchant{
+		MerchantSummary: MerchantSummary{
+			ID:             m.ID,
+			Name:           m.Name,
+			APIKeyPrefix:   m.APIKeyPrefix,
+			DefaultWebhook: m.DefaultWebhook,
+			IsVerified:     m.IsVerified,
+			CreatedAt:      m.CreatedAt,
+		},
+		APIKey: rawKey,
+	}, nil
 }
 
 // Create creates a new payment request or returns the existing one when Idempotency-Key matches.
-func (s *Store) Create(merchant Merchant, in CreateInput) (PaymentRequest, bool, error) {
+func (s *Store) Create(_ context.Context, merchant Merchant, in CreateInput) (PaymentRequest, bool, error) {
 	if in.AmountMinor <= 0 {
 		return PaymentRequest{}, false, fmt.Errorf("%w: amount_minor must be > 0", ErrInvalidInput)
 	}
@@ -195,6 +352,11 @@ func (s *Store) Create(merchant Merchant, in CreateInput) (PaymentRequest, bool,
 		confirmDigits = randomTwoDigits()
 	}
 
+	webhookURL := strings.TrimSpace(in.WebhookURL)
+	if webhookURL == "" {
+		webhookURL = strings.TrimSpace(merchant.DefaultWebhook)
+	}
+
 	pr := &PaymentRequest{
 		ID:                 id,
 		Status:             StatusPending,
@@ -207,7 +369,7 @@ func (s *Store) Create(merchant Merchant, in CreateInput) (PaymentRequest, bool,
 		CustomerRef:        strings.TrimSpace(in.CustomerRef),
 		RequireDigitsMatch: in.RequireDigitsMatch,
 		ConfirmDigits:      confirmDigits,
-		WebhookURL:         strings.TrimSpace(in.WebhookURL),
+		WebhookURL:         webhookURL,
 		PaymentURL:         s.webBaseURL + "/p/" + id,
 		DeepLink:           s.deepLinkBase + id,
 		ExpiresAt:          now.Add(time.Duration(ttl) * time.Second),
@@ -221,15 +383,16 @@ func (s *Store) Create(merchant Merchant, in CreateInput) (PaymentRequest, bool,
 	return *pr, false, nil
 }
 
-func (s *Store) MarkPushDispatched(id string) {
+func (s *Store) MarkPushDispatched(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if pr, ok := s.requests[id]; ok {
 		pr.PushDispatched = true
 	}
+	return nil
 }
 
-func (s *Store) Get(id string) (PaymentRequest, error) {
+func (s *Store) Get(_ context.Context, id string) (PaymentRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pr, ok := s.requests[id]
@@ -240,30 +403,116 @@ func (s *Store) Get(id string) (PaymentRequest, error) {
 	return *pr, nil
 }
 
-func (s *Store) Approve(id, digits string) (PaymentRequest, error) {
+func (s *Store) List(_ context.Context, filter ListFilter) ([]PaymentRequest, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	q := strings.ToLower(strings.TrimSpace(filter.Query))
+	matched := make([]PaymentRequest, 0, len(s.requests))
+	for _, pr := range s.requests {
+		s.expireIfNeeded(pr)
+		if filter.MerchantID != "" && pr.MerchantID != filter.MerchantID {
+			continue
+		}
+		if filter.CustomerRef != "" && pr.CustomerRef != strings.TrimSpace(filter.CustomerRef) {
+			continue
+		}
+		if filter.Status != "" && pr.Status != filter.Status {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(pr.ID + " " + pr.MerchantRef + " " + pr.MerchantName + " " + pr.Description + " " + pr.CustomerRef)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		matched = append(matched, *pr)
+	}
+
+	sort.Slice(matched, func(i, j int) bool {
+		return matched[i].CreatedAt.After(matched[j].CreatedAt)
+	})
+
+	total := len(matched)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= total {
+		return []PaymentRequest{}, total, nil
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return matched[offset:end], total, nil
+}
+
+func (s *Store) GetStats(_ context.Context, merchantID string) (Stats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stats := Stats{Currency: "XOF"}
+	for _, pr := range s.requests {
+		s.expireIfNeeded(pr)
+		if merchantID != "" && pr.MerchantID != merchantID {
+			continue
+		}
+		stats.TotalCount++
+		switch pr.Status {
+		case StatusPending:
+			stats.PendingCount++
+		case StatusApproved:
+			stats.ApprovedCount++
+			stats.ApprovedVolumeMinor += pr.AmountMinor
+			stats.FeesVolumeMinor += pr.FeeMinor
+			stats.Currency = pr.Currency
+		case StatusRejected:
+			stats.RejectedCount++
+		case StatusExpired:
+			stats.ExpiredCount++
+		}
+	}
+	return stats, nil
+}
+
+func (s *Store) Approve(_ context.Context, id, digits, authMethod string) (PaymentRequest, []LedgerEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pr, ok := s.requests[id]
 	if !ok {
-		return PaymentRequest{}, ErrNotFound
+		return PaymentRequest{}, nil, ErrNotFound
 	}
 	s.expireIfNeeded(pr)
 	if pr.Status == StatusExpired {
-		return *pr, ErrExpired
+		return *pr, nil, ErrExpired
 	}
 	if pr.Status != StatusPending {
-		return *pr, ErrAlreadyResolved
+		return *pr, nil, ErrAlreadyResolved
 	}
 	if pr.RequireDigitsMatch && strings.TrimSpace(digits) != pr.ConfirmDigits {
-		return PaymentRequest{}, ErrInvalidDigits
+		return PaymentRequest{}, nil, ErrInvalidDigits
 	}
 	now := s.now()
+	feeMinor := ComputeFeeMinor(pr.AmountMinor, s.platformFeeBPS)
 	pr.Status = StatusApproved
+	pr.FeeMinor = feeMinor
+	pr.AuthMethod = normalizeAuthMethod(authMethod)
 	pr.ResolvedAt = &now
-	return *pr, nil
+
+	entries := BuildLedgerEntries(*pr, feeMinor, now)
+	for i := range entries {
+		entries[i].ID = s.nextLedgerID
+		s.nextLedgerID++
+		s.ledger = append(s.ledger, entries[i])
+	}
+	return *pr, entries, nil
 }
 
-func (s *Store) Reject(id string) (PaymentRequest, error) {
+func (s *Store) Reject(_ context.Context, id, reason string) (PaymentRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pr, ok := s.requests[id]
@@ -279,8 +528,61 @@ func (s *Store) Reject(id string) (PaymentRequest, error) {
 	}
 	now := s.now()
 	pr.Status = StatusRejected
+	pr.RejectReason = strings.TrimSpace(reason)
 	pr.ResolvedAt = &now
 	return *pr, nil
+}
+
+// ExpireDue transitions pending payments past expires_at (optionally restricted to ids).
+func (s *Store) ExpireDue(_ context.Context, now time.Time, ids []string) ([]PaymentRequest, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var expired []PaymentRequest
+
+	check := func(pr *PaymentRequest) {
+		if pr != nil && pr.Status == StatusPending && !now.Before(pr.ExpiresAt) {
+			t := now
+			pr.Status = StatusExpired
+			pr.ResolvedAt = &t
+			expired = append(expired, *pr)
+		}
+	}
+
+	if len(ids) > 0 {
+		for _, id := range ids {
+			check(s.requests[id])
+		}
+		return expired, nil
+	}
+	for _, pr := range s.requests {
+		check(pr)
+	}
+	return expired, nil
+}
+
+func (s *Store) ListLedgerEntries(_ context.Context, paymentID, accountID, merchantID string, limit int) ([]LedgerEntry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	out := make([]LedgerEntry, 0, limit)
+	for i := len(s.ledger) - 1; i >= 0 && len(out) < limit; i-- {
+		e := s.ledger[i]
+		if paymentID != "" && e.PaymentRequestID != paymentID {
+			continue
+		}
+		if accountID != "" && e.AccountID != accountID {
+			continue
+		}
+		if merchantID != "" {
+			if pr, ok := s.requests[e.PaymentRequestID]; !ok || pr.MerchantID != merchantID {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func (s *Store) expireIfNeeded(pr *PaymentRequest) {
@@ -288,6 +590,17 @@ func (s *Store) expireIfNeeded(pr *PaymentRequest) {
 		now := s.now()
 		pr.Status = StatusExpired
 		pr.ResolvedAt = &now
+	}
+}
+
+func normalizeAuthMethod(method string) string {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case "biometric":
+		return "biometric"
+	case "pin":
+		return "pin"
+	default:
+		return "pin"
 	}
 }
 
