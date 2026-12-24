@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api:
+    name: Go API (vet, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race -v ./...
+      - name: Build
+        run: go build -o /tmp/bullpay-api ./cmd/server
+
+  web-and-sdk:
+    name: SDK JS & Next.js Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter @bullpay/pay-js --filter @bullpay/web
+      - name: Build SDK JS
+        run: pnpm --filter @bullpay/pay-js build
+      - name: Build Next.js Web
+        run: pnpm --filter @bullpay/web build
+
+  openapi:
+    name: OpenAPI YAML validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate OpenAPI YAML syntax
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import yaml
+          with open("packages/openapi/openapi.yaml", "r", encoding="utf-8") as f:
+              spec = yaml.safe_load(f)
+          assert spec.get("openapi", "").startswith("3."), "Invalid OpenAPI version"
+          assert "/v1/payments/requests" in spec.get("paths", {}), "Missing payments endpoint"
+          print("OpenAPI YAML valid:", spec["info"]["title"], spec["info"]["version"])
+          PY

@@ -13,21 +13,23 @@ import (
 	"github.com/bullpay/api/internal/payments"
 	"github.com/bullpay/api/internal/push"
 	"github.com/bullpay/api/internal/ratelimit"
+	"github.com/bullpay/api/internal/settlement"
 	"github.com/bullpay/api/internal/webhooks"
 )
 
 type Server struct {
-	cfg      config.Config
-	store    payments.Repository
-	push     push.Dispatcher
-	webhooks *webhooks.Dispatcher
-	expiry   *expiry.Scheduler
-	limiter  ratelimit.Limiter
-	mux      *http.ServeMux
-	handler  http.Handler
+	cfg        config.Config
+	store      payments.Repository
+	push       push.Dispatcher
+	webhooks   *webhooks.Dispatcher
+	expiry     *expiry.Scheduler
+	limiter    ratelimit.Limiter
+	settlement settlement.Provider
+	mux        *http.ServeMux
+	handler    http.Handler
 }
 
-// Option customizes optional Server collaborators (rate limiter, expiry scheduler).
+// Option customizes optional Server collaborators (rate limiter, expiry scheduler, settlement provider).
 type Option func(*Server)
 
 func WithRateLimiter(l ratelimit.Limiter) Option {
@@ -42,13 +44,20 @@ func WithExpiryScheduler(e *expiry.Scheduler) Option {
 	}
 }
 
+func WithSettlementProvider(p settlement.Provider) Option {
+	return func(s *Server) {
+		s.settlement = p
+	}
+}
+
 func NewServer(cfg config.Config, store payments.Repository, pd push.Dispatcher, wd *webhooks.Dispatcher, opts ...Option) *Server {
 	s := &Server{
-		cfg:      cfg,
-		store:    store,
-		push:     pd,
-		webhooks: wd,
-		mux:      http.NewServeMux(),
+		cfg:        cfg,
+		store:      store,
+		push:       pd,
+		webhooks:   wd,
+		settlement: settlement.DryRunProvider{},
+		mux:        http.NewServeMux(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -164,15 +173,16 @@ func (s *Server) handleAppleAssociation(w http.ResponseWriter, _ *http.Request) 
 
 func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		CustomerRef string `json:"customer_ref"`
-		Platform    string `json:"platform"`
-		PushToken   string `json:"push_token"`
+		CustomerRef  string `json:"customer_ref"`
+		Platform     string `json:"platform"`
+		PushToken    string `json:"push_token"`
+		PublicKeyPEM string `json:"public_key_pem"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 		return
 	}
-	dev, err := s.store.RegisterDevice(r.Context(), body.CustomerRef, body.Platform, body.PushToken)
+	dev, err := s.store.RegisterDevice(r.Context(), body.CustomerRef, body.Platform, body.PushToken, body.PublicKeyPEM)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -342,9 +352,70 @@ func (s *Server) handleConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		AuthMethod string `json:"auth_method"`
 		PinProof   string `json:"pin_proof"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if r.Body != nil {
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	}
 
-	pr, _, err := s.store.Approve(r.Context(), id, body.Digits, body.AuthMethod)
+	existing, err := s.store.Get(r.Context(), id)
+	if err != nil {
+		s.writePaymentError(w, err)
+		return
+	}
+	if existing.Status == payments.StatusExpired {
+		s.writePaymentError(w, payments.ErrExpired)
+		return
+	}
+	if existing.Status != payments.StatusPending {
+		s.writePaymentError(w, payments.ErrAlreadyResolved)
+		return
+	}
+	if existing.RequireDigitsMatch && strings.TrimSpace(body.Digits) != existing.ConfirmDigits {
+		s.writePaymentError(w, payments.ErrInvalidDigits)
+		return
+	}
+
+	// Verify ECDSA hardware signature whenever the customer device has a registered public key
+	// (or always when REQUIRE_HARDWARE_PROOF=true).
+	var pubKeyPEM string
+	if existing.CustomerRef != "" {
+		if dev, found, err := s.store.LookupDevice(r.Context(), existing.CustomerRef); err == nil && found {
+			pubKeyPEM = strings.TrimSpace(dev.PublicKeyPEM)
+		}
+	}
+	if pubKeyPEM != "" {
+		if err := payments.VerifyHardwareProof(pubKeyPEM, existing.ID, body.Digits, body.AuthMethod, body.PinProof); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
+	} else if s.cfg.RequireHardwareProof {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "hardware signature proof required"})
+		return
+	}
+
+	// Execute settlement on the configured rail before marking the payment approved in the ledger.
+	rail, _ := settlement.NormalizeRail(existing.SettlementRail)
+	var settled payments.SettlementResult
+	if s.settlement != nil {
+		res, err := s.settlement.Settle(r.Context(), settlement.Request{
+			PaymentID:   existing.ID,
+			MerchantID:  existing.MerchantID,
+			CustomerRef: existing.CustomerRef,
+			AmountMinor: existing.AmountMinor,
+			Currency:    existing.Currency,
+			Rail:        rail,
+		})
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "settlement failed: " + err.Error()})
+			return
+		}
+		settled = payments.SettlementResult{
+			Rail:        string(res.Rail),
+			ProviderRef: res.ProviderRef,
+			SettledAt:   res.SettledAt,
+		}
+	}
+
+	pr, _, err := s.store.Approve(r.Context(), id, body.Digits, body.AuthMethod, settled)
 	if err != nil {
 		s.writePaymentError(w, err)
 		return

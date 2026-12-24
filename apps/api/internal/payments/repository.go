@@ -65,10 +65,17 @@ type Stats struct {
 	Currency            string `json:"currency"`
 }
 
+// SettlementResult carries external settlement metadata persisted atomically upon approval.
+type SettlementResult struct {
+	Rail        string
+	ProviderRef string
+	SettledAt   time.Time
+}
+
 // Repository abstracts payment, device, merchant, and double-entry ledger persistence.
 // Implemented by both in-memory *Store (local dev/tests) and *PostgresStore (production).
 type Repository interface {
-	RegisterDevice(ctx context.Context, customerRef, platform, pushToken string) (Device, error)
+	RegisterDevice(ctx context.Context, customerRef, platform, pushToken, publicKeyPEM string) (Device, error)
 	LookupDevice(ctx context.Context, customerRef string) (Device, bool, error)
 
 	AuthenticateMerchant(ctx context.Context, apiKey string) (Merchant, bool, error)
@@ -83,7 +90,7 @@ type Repository interface {
 	List(ctx context.Context, filter ListFilter) ([]PaymentRequest, int, error)
 	GetStats(ctx context.Context, merchantID string) (Stats, error)
 
-	Approve(ctx context.Context, id, digits, authMethod string) (PaymentRequest, []LedgerEntry, error)
+	Approve(ctx context.Context, id, digits, authMethod string, settlement SettlementResult) (PaymentRequest, []LedgerEntry, error)
 	Reject(ctx context.Context, id, reason string) (PaymentRequest, error)
 	ExpireDue(ctx context.Context, now time.Time, ids []string) ([]PaymentRequest, error)
 

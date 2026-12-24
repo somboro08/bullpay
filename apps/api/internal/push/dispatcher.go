@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bullpay/api/internal/payments"
@@ -19,7 +20,7 @@ type Dispatcher interface {
 	SendPaymentPrompt(ctx context.Context, device payments.Device, pr payments.PaymentRequest) error
 }
 
-// LogDispatcher logs push payloads during local development when FCM credentials are unset.
+// LogDispatcher logs push payloads during local development when FCM/APNs credentials are unset.
 type LogDispatcher struct{}
 
 func (LogDispatcher) SendPaymentPrompt(_ context.Context, device payments.Device, pr payments.PaymentRequest) error {
@@ -28,18 +29,56 @@ func (LogDispatcher) SendPaymentPrompt(_ context.Context, device payments.Device
 	return nil
 }
 
+// RouterDispatcher routes iOS pushes to APNs (when configured) and Android pushes to FCM (when configured).
+type RouterDispatcher struct {
+	Android  Dispatcher
+	IOS      Dispatcher
+	Fallback Dispatcher
+}
+
+func (r *RouterDispatcher) SendPaymentPrompt(ctx context.Context, device payments.Device, pr payments.PaymentRequest) error {
+	switch strings.ToLower(strings.TrimSpace(device.Platform)) {
+	case "ios":
+		if r.IOS != nil {
+			return r.IOS.SendPaymentPrompt(ctx, device, pr)
+		}
+	case "android":
+		if r.Android != nil {
+			return r.Android.SendPaymentPrompt(ctx, device, pr)
+		}
+	}
+	if r.Fallback != nil {
+		return r.Fallback.SendPaymentPrompt(ctx, device, pr)
+	}
+	return LogDispatcher{}.SendPaymentPrompt(ctx, device, pr)
+}
+
 // FCMDispatcher sends high-priority FCM HTTP v1 data messages (no notification block so
 // Android's FirebaseMessagingService always builds the heads-up notification targeting PaymentModalActivity).
 type FCMDispatcher struct {
-	ProjectID   string
-	BearerToken string
-	Client      *http.Client
+	ProjectID     string
+	BearerToken   string
+	TokenProvider func(ctx context.Context) (string, error)
+	EndpointBase  string // Optional override for testing
+	Client        *http.Client
 }
 
 func (f *FCMDispatcher) SendPaymentPrompt(ctx context.Context, device payments.Device, pr payments.PaymentRequest) error {
 	client := f.Client
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
+	}
+
+	token := f.BearerToken
+	if f.TokenProvider != nil {
+		t, err := f.TokenProvider(ctx)
+		if err != nil {
+			return fmt.Errorf("fetch fcm oauth2 token: %w", err)
+		}
+		token = t
+	}
+	if strings.TrimSpace(token) == "" {
+		return fmt.Errorf("fcm bearer token is empty")
 	}
 
 	payload := map[string]any{
@@ -85,13 +124,17 @@ func (f *FCMDispatcher) SendPaymentPrompt(ctx context.Context, device payments.D
 		return err
 	}
 
-	endpoint := fmt.Sprintf("https://fcm.googleapis.com/v1/projects/%s/messages:send", f.ProjectID)
+	base := strings.TrimRight(f.EndpointBase, "/")
+	if base == "" {
+		base = "https://fcm.googleapis.com"
+	}
+	endpoint := fmt.Sprintf("%s/v1/projects/%s/messages:send", base, f.ProjectID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+f.BearerToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := client.Do(req)
 	if err != nil {

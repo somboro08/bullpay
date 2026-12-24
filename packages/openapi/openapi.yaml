@@ -189,8 +189,12 @@ paths:
                 $ref: "#/components/schemas/PaymentRequest"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Signature matérielle invalide ou absente (Android Keystore / iOS Secure Enclave)
         "409":
           description: Session déjà traitée ou expirée
+        "502":
+          description: Échec du règlement sur le rail externe (transaction maintenue en PENDING)
 
   /v1/payments/requests/{id}/reject:
     post:
@@ -356,6 +360,11 @@ components:
       type: string
       enum: [PENDING, APPROVED, REJECTED, EXPIRED]
 
+    SettlementRail:
+      type: string
+      enum: [wallet, mtn_momo, moov_money, wave]
+      default: wallet
+
     CreatePaymentRequest:
       type: object
       required: [amount_minor, currency, merchant_ref, description]
@@ -381,6 +390,8 @@ components:
           type: string
           description: Identifiant ou numéro de téléphone de l'utilisateur Bullpay pour déclencher le push instantané.
           example: "+2290102030405"
+        settlement_rail:
+          $ref: "#/components/schemas/SettlementRail"
         webhook_url:
           type: string
           format: uri
@@ -406,6 +417,9 @@ components:
         amount_minor:
           type: integer
           format: int64
+        fee_minor:
+          type: integer
+          format: int64
         currency:
           type: string
         merchant_id:
@@ -421,6 +435,19 @@ components:
         confirm_digits:
           type: string
           description: Code à 2 chiffres affiché au marchand si require_digits_match=true.
+        auth_method:
+          type: string
+          enum: [biometric, pin]
+        reject_reason:
+          type: string
+        settlement_rail:
+          $ref: "#/components/schemas/SettlementRail"
+        settlement_ref:
+          type: string
+          description: Référence retournée par le rail externe (MTN MoMo, Moov Money, Wave ou wallet).
+        settled_at:
+          type: string
+          format: date-time
         payment_url:
           type: string
           format: uri
@@ -475,7 +502,7 @@ components:
           default: pin
         pin_proof:
           type: string
-          description: Preuve signée de vérification PIN/biométrie (en production, signature matérielle Keystore/Secure Enclave).
+          description: Signature ECDSA P-256 Base64 (ASN.1) sur "<payment_id>|<digits>|<auth_method>".
 
     RegisterDeviceRequest:
       type: object
@@ -489,6 +516,9 @@ components:
           enum: [android, ios]
         push_token:
           type: string
+        public_key_pem:
+          type: string
+          description: Clé publique ECDSA P-256 au format PEM (SPKI) générée par Android Keystore ou iOS Secure Enclave.
 
     Device:
       type: object
@@ -497,6 +527,8 @@ components:
           type: string
         platform:
           type: string
+        has_public_key:
+          type: boolean
         updated_at:
           type: string
           format: date-time

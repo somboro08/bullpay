@@ -3,7 +3,15 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +22,7 @@ import (
 	"github.com/bullpay/api/internal/expiry"
 	"github.com/bullpay/api/internal/payments"
 	"github.com/bullpay/api/internal/ratelimit"
+	"github.com/bullpay/api/internal/settlement"
 	"github.com/bullpay/api/internal/webhooks"
 )
 
@@ -342,5 +351,133 @@ func TestMerchantCRUDKeyRotationAndRateLimit(t *testing.T) {
 	}
 	if !hit429 {
 		t.Fatalf("expected 429 Too Many Requests after exceeding limit")
+	}
+}
+
+type flakySettlement struct {
+	fail bool
+	ref  string
+}
+
+func (f *flakySettlement) Settle(_ context.Context, req settlement.Request) (settlement.Result, error) {
+	if f.fail {
+		return settlement.Result{}, errors.New("upstream mobile money timeout")
+	}
+	return settlement.Result{
+		ProviderRef: f.ref,
+		Rail:        req.Rail,
+		SettledAt:   time.Now().UTC(),
+	}, nil
+}
+
+func TestHardwareProofAndSettlementFlow(t *testing.T) {
+	flaky := &flakySettlement{fail: true, ref: "momo_tx_777"}
+	srv, store, _, _, cfg := newTestServer(t, WithSettlementProvider(flaky))
+
+	// Generate an ECDSA P-256 device keypair (Android Keystore / iOS Secure Enclave simulation)
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	pubPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+
+	// Register device with public_key_pem
+	regPayload, _ := json.Marshal(map[string]string{
+		"customer_ref":   "+22901999999",
+		"platform":       "android",
+		"push_token":     "fcm_hw_tok",
+		"public_key_pem": pubPEM,
+	})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/devices/register", bytes.NewReader(regPayload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 registering device with key, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var dev payments.Device
+	_ = json.Unmarshal(rec.Body.Bytes(), &dev)
+	if !dev.HasPublicKey {
+		t.Fatalf("expected has_public_key=true on registered device")
+	}
+
+	// Reject invalid PEM key
+	badKeyPayload, _ := json.Marshal(map[string]string{
+		"customer_ref":   "+22901888888",
+		"platform":       "android",
+		"push_token":     "fcm_bad_tok",
+		"public_key_pem": "not-a-valid-pem",
+	})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/devices/register", bytes.NewReader(badKeyPayload)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid PEM, got %d", rec.Code)
+	}
+
+	// Create payment on mtn_momo rail with 2-digit matching
+	createBody, _ := json.Marshal(map[string]any{
+		"amount_minor":         7500,
+		"currency":             "XOF",
+		"merchant_ref":         "ord_hw_1",
+		"description":          "Montre connectée",
+		"customer_ref":         "+22901999999",
+		"settlement_rail":      "mtn_momo",
+		"require_digits_match": true,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/payments/requests", bytes.NewReader(createBody))
+	req.Header.Set("X-API-Key", cfg.DevMerchantKey)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating payment, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var pr payments.PaymentRequest
+	_ = json.Unmarshal(rec.Body.Bytes(), &pr)
+	if pr.SettlementRail != "mtn_momo" {
+		t.Fatalf("expected settlement_rail=mtn_momo, got %q", pr.SettlementRail)
+	}
+
+	// Missing signature proof must be rejected with 401
+	noProof, _ := json.Marshal(map[string]string{"digits": pr.ConfirmDigits, "auth_method": "biometric"})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/payments/requests/"+pr.ID+"/confirm", bytes.NewReader(noProof)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without pin_proof, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Sign exact payload "<paymentID>|<digits>|<authMethod>"
+	digest := sha256.Sum256([]byte(payments.ProofPayload(pr.ID, pr.ConfirmDigits, "biometric")))
+	sigBytes, err := ecdsa.SignASN1(rand.Reader, priv, digest[:])
+	if err != nil {
+		t.Fatalf("sign proof: %v", err)
+	}
+	sigB64 := base64.StdEncoding.EncodeToString(sigBytes)
+
+	// When settlement provider fails, return 502 and keep payment PENDING (no ledger write)
+	validConfirm, _ := json.Marshal(map[string]string{
+		"digits":      pr.ConfirmDigits,
+		"auth_method": "biometric",
+		"pin_proof":   sigB64,
+	})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/payments/requests/"+pr.ID+"/confirm", bytes.NewReader(validConfirm)))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 when settlement fails, got %d: %s", rec.Code, rec.Body.String())
+	}
+	stillPending, _ := store.Get(context.Background(), pr.ID)
+	if stillPending.Status != payments.StatusPending {
+		t.Fatalf("expected payment to remain PENDING after settlement failure, got %s", stillPending.Status)
+	}
+
+	// Retry once settlement succeeds -> 200 APPROVED with settlement_ref recorded
+	flaky.fail = false
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/payments/requests/"+pr.ID+"/confirm", bytes.NewReader(validConfirm)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on retry after settlement recovers, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var approved payments.PaymentRequest
+	_ = json.Unmarshal(rec.Body.Bytes(), &approved)
+	if approved.Status != payments.StatusApproved || approved.SettlementRef != "momo_tx_777" || approved.SettledAt == nil {
+		t.Fatalf("unexpected approved payment settlement metadata: %+v", approved)
 	}
 }

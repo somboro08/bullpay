@@ -18,25 +18,41 @@ func ProofPayload(paymentID, digits, authMethod string) string {
 	return fmt.Sprintf("%s|%s|%s", strings.TrimSpace(paymentID), strings.TrimSpace(digits), normalizeAuthMethod(authMethod))
 }
 
-// VerifyHardwareProof verifies a Base64-encoded ECDSA SHA-256 ASN.1 signature against a PEM public key.
-func VerifyHardwareProof(publicKeyPEM, paymentID, digits, authMethod, signatureBase64 string) error {
-	publicKeyPEM = strings.TrimSpace(publicKeyPEM)
-	signatureBase64 = strings.TrimSpace(signatureBase64)
-	if publicKeyPEM == "" || signatureBase64 == "" {
-		return ErrInvalidProof
-	}
+// ValidatePublicKeyPEM verifies that publicKeyPEM contains a valid PKIX ECDSA public key.
+func ValidatePublicKeyPEM(publicKeyPEM string) error {
+	_, err := parseECDSAPublicKeyPEM(publicKeyPEM)
+	return err
+}
 
+func parseECDSAPublicKeyPEM(publicKeyPEM string) (*ecdsa.PublicKey, error) {
+	publicKeyPEM = strings.TrimSpace(publicKeyPEM)
+	if publicKeyPEM == "" {
+		return nil, ErrInvalidProof
+	}
 	block, _ := pem.Decode([]byte(publicKeyPEM))
 	if block == nil {
-		return fmt.Errorf("%w: invalid PEM block", ErrInvalidProof)
+		return nil, fmt.Errorf("%w: invalid PEM block", ErrInvalidProof)
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return fmt.Errorf("%w: parse public key: %v", ErrInvalidProof, err)
+		return nil, fmt.Errorf("%w: parse public key: %v", ErrInvalidProof, err)
 	}
 	pub, ok := parsed.(*ecdsa.PublicKey)
 	if !ok {
-		return fmt.Errorf("%w: expected ECDSA public key", ErrInvalidProof)
+		return nil, fmt.Errorf("%w: expected ECDSA public key", ErrInvalidProof)
+	}
+	return pub, nil
+}
+
+// VerifyHardwareProof verifies a Base64-encoded ECDSA SHA-256 ASN.1 signature against a PEM public key.
+func VerifyHardwareProof(publicKeyPEM, paymentID, digits, authMethod, signatureBase64 string) error {
+	signatureBase64 = strings.TrimSpace(signatureBase64)
+	if signatureBase64 == "" {
+		return ErrInvalidProof
+	}
+	pub, err := parseECDSAPublicKeyPEM(publicKeyPEM)
+	if err != nil {
+		return err
 	}
 
 	sigBytes, err := base64.StdEncoding.DecodeString(signatureBase64)

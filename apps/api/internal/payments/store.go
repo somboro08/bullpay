@@ -45,10 +45,12 @@ type Merchant struct {
 }
 
 type Device struct {
-	CustomerRef string    `json:"customer_ref"`
-	Platform    string    `json:"platform"`
-	PushToken   string    `json:"-"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	CustomerRef  string    `json:"customer_ref"`
+	Platform     string    `json:"platform"`
+	PushToken    string    `json:"-"`
+	PublicKeyPEM string    `json:"-"`
+	HasPublicKey bool      `json:"has_public_key"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type PaymentRequest struct {
@@ -66,6 +68,9 @@ type PaymentRequest struct {
 	ConfirmDigits      string     `json:"confirm_digits,omitempty"`
 	AuthMethod         string     `json:"auth_method,omitempty"`
 	RejectReason       string     `json:"reject_reason,omitempty"`
+	SettlementRail     string     `json:"settlement_rail,omitempty"`
+	SettlementRef      string     `json:"settlement_ref,omitempty"`
+	SettledAt          *time.Time `json:"settled_at,omitempty"`
 	WebhookURL         string     `json:"-"`
 	PaymentURL         string     `json:"payment_url"`
 	DeepLink           string     `json:"deep_link"`
@@ -112,6 +117,7 @@ type CreateInput struct {
 	MerchantRef        string `json:"merchant_ref"`
 	Description        string `json:"description"`
 	CustomerRef        string `json:"customer_ref"`
+	SettlementRail     string `json:"settlement_rail"`
 	WebhookURL         string `json:"webhook_url"`
 	RequireDigitsMatch bool   `json:"require_digits_match"`
 	ExpiresInSeconds   int    `json:"expires_in_seconds"`
@@ -179,21 +185,32 @@ func (s *Store) SeedMerchant(m Merchant) {
 	s.merchants[m.ID] = m
 }
 
-func (s *Store) RegisterDevice(_ context.Context, customerRef, platform, pushToken string) (Device, error) {
+func (s *Store) RegisterDevice(_ context.Context, customerRef, platform, pushToken, publicKeyPEM string) (Device, error) {
 	customerRef = strings.TrimSpace(customerRef)
 	platform = strings.ToLower(strings.TrimSpace(platform))
 	pushToken = strings.TrimSpace(pushToken)
+	publicKeyPEM = strings.TrimSpace(publicKeyPEM)
 	if customerRef == "" || pushToken == "" || (platform != "android" && platform != "ios") {
 		return Device{}, fmt.Errorf("%w: customer_ref, platform (android|ios) and push_token are required", ErrInvalidInput)
+	}
+	if publicKeyPEM != "" {
+		if err := ValidatePublicKeyPEM(publicKeyPEM); err != nil {
+			return Device{}, fmt.Errorf("%w: invalid public_key_pem: %v", ErrInvalidInput, err)
+		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if existing, ok := s.devices[customerRef]; ok && publicKeyPEM == "" {
+		publicKeyPEM = existing.PublicKeyPEM
+	}
 	dev := Device{
-		CustomerRef: customerRef,
-		Platform:    platform,
-		PushToken:   pushToken,
-		UpdatedAt:   s.now(),
+		CustomerRef:  customerRef,
+		Platform:     platform,
+		PushToken:    pushToken,
+		PublicKeyPEM: publicKeyPEM,
+		HasPublicKey: publicKeyPEM != "",
+		UpdatedAt:    s.now(),
 	}
 	s.devices[customerRef] = dev
 	return dev, nil
@@ -357,6 +374,10 @@ func (s *Store) Create(_ context.Context, merchant Merchant, in CreateInput) (Pa
 		webhookURL = strings.TrimSpace(merchant.DefaultWebhook)
 	}
 
+	rail, ok := normalizeSettlementRail(in.SettlementRail)
+	if !ok {
+		return PaymentRequest{}, false, fmt.Errorf("%w: invalid settlement_rail (allowed: wallet, mtn_momo, moov_money, wave)", ErrInvalidInput)
+	}
 	pr := &PaymentRequest{
 		ID:                 id,
 		Status:             StatusPending,
@@ -369,6 +390,7 @@ func (s *Store) Create(_ context.Context, merchant Merchant, in CreateInput) (Pa
 		CustomerRef:        strings.TrimSpace(in.CustomerRef),
 		RequireDigitsMatch: in.RequireDigitsMatch,
 		ConfirmDigits:      confirmDigits,
+		SettlementRail:     rail,
 		WebhookURL:         webhookURL,
 		PaymentURL:         s.webBaseURL + "/p/" + id,
 		DeepLink:           s.deepLinkBase + id,
@@ -479,7 +501,7 @@ func (s *Store) GetStats(_ context.Context, merchantID string) (Stats, error) {
 	return stats, nil
 }
 
-func (s *Store) Approve(_ context.Context, id, digits, authMethod string) (PaymentRequest, []LedgerEntry, error) {
+func (s *Store) Approve(_ context.Context, id, digits, authMethod string, settlement SettlementResult) (PaymentRequest, []LedgerEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pr, ok := s.requests[id]
@@ -501,6 +523,16 @@ func (s *Store) Approve(_ context.Context, id, digits, authMethod string) (Payme
 	pr.Status = StatusApproved
 	pr.FeeMinor = feeMinor
 	pr.AuthMethod = normalizeAuthMethod(authMethod)
+	if settlement.Rail != "" {
+		pr.SettlementRail = settlement.Rail
+	}
+	if settlement.ProviderRef != "" {
+		pr.SettlementRef = settlement.ProviderRef
+	}
+	if !settlement.SettledAt.IsZero() {
+		settled := settlement.SettledAt
+		pr.SettledAt = &settled
+	}
 	pr.ResolvedAt = &now
 
 	entries := BuildLedgerEntries(*pr, feeMinor, now)
@@ -601,6 +633,17 @@ func normalizeAuthMethod(method string) string {
 		return "pin"
 	default:
 		return "pin"
+	}
+}
+
+func normalizeSettlementRail(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "wallet":
+		return "wallet", true
+	case "mtn_momo", "moov_money", "wave":
+		return strings.ToLower(strings.TrimSpace(raw)), true
+	default:
+		return "", false
 	}
 }
 

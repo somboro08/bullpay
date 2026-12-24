@@ -3,15 +3,24 @@ import {ActivityItem, AuthMethod} from './types';
 // Emulateur Android -> localhost:8080 (remplacer par l'URL HTTPS de production en release)
 export const API_BASE_URL = 'http://10.0.2.2:8080';
 
-export async function registerDevice(customerRef: string, pushToken: string): Promise<void> {
+export async function registerDevice(
+  customerRef: string,
+  pushToken: string,
+  publicKeyPem?: string,
+  platform: 'android' | 'ios' = 'android',
+): Promise<void> {
+  const payload: Record<string, string> = {
+    customer_ref: customerRef.trim(),
+    platform,
+    push_token: pushToken,
+  };
+  if (publicKeyPem?.trim()) {
+    payload.public_key_pem = publicKeyPem.trim();
+  }
   const res = await fetch(`${API_BASE_URL}/v1/devices/register`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      customer_ref: customerRef.trim(),
-      platform: 'android',
-      push_token: pushToken,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -40,14 +49,19 @@ export async function confirmPayment(
   paymentId: string,
   digits: string,
   authMethod: AuthMethod,
+  pinProof?: string,
 ): Promise<ActivityItem> {
+  const payload: Record<string, string> = {
+    digits: digits.trim(),
+    auth_method: authMethod,
+  };
+  if (pinProof?.trim()) {
+    payload.pin_proof = pinProof.trim();
+  }
   const res = await fetch(`${API_BASE_URL}/v1/payments/requests/${encodeURIComponent(paymentId)}/confirm`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      digits: digits.trim(),
-      auth_method: authMethod,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     let message = `Validation impossible (HTTP ${res.status})`;

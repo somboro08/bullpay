@@ -38,6 +38,9 @@ interface PaymentRequest {
   confirm_digits?: string;
   auth_method?: string;
   reject_reason?: string;
+  settlement_rail?: string;
+  settlement_ref?: string;
+  settled_at?: string;
   payment_url: string;
   deep_link: string;
   push_dispatched: boolean;
@@ -100,6 +103,13 @@ const STATUS_LABELS: Record<PaymentStatus, string> = {
   EXPIRED: 'Expiré',
 };
 
+const RAIL_LABELS: Record<string, string> = {
+  wallet: 'Wallet Bullpay',
+  mtn_momo: 'MTN MoMo',
+  moov_money: 'Moov Money',
+  wave: 'Wave',
+};
+
 function fmtMoney(amount: number, currency = 'XOF'): string {
   return `${amount.toLocaleString('fr-FR')} ${currency}`;
 }
@@ -138,6 +148,7 @@ export default function MerchantDashboardPage() {
   const [amount, setAmount] = useState('12500');
   const [currency, setCurrency] = useState('XOF');
   const [customerRef, setCustomerRef] = useState('+2290102030405');
+  const [settlementRail, setSettlementRail] = useState('wallet');
   const [description, setDescription] = useState('Sneakers Edition Nocturne');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [requireDigits, setRequireDigits] = useState(true);
@@ -310,6 +321,7 @@ export default function MerchantDashboardPage() {
           merchant_ref: `ord_${Date.now()}`,
           description,
           customer_ref: customerRef.trim(),
+          settlement_rail: settlementRail,
           webhook_url: webhookUrl.trim(),
           require_digits_match: requireDigits,
         }),
@@ -620,6 +632,8 @@ export default function MerchantDashboardPage() {
                     <div className="bp-kv"><span>Client</span><span className="bp-mono">{detailPayment.customer_ref || '—'}</span></div>
                     <div className="bp-kv"><span>Push envoyé</span><span>{detailPayment.push_dispatched ? 'Oui' : 'Non'}</span></div>
                     <div className="bp-kv"><span>Méthode auth</span><span>{detailPayment.auth_method || '—'}</span></div>
+                    <div className="bp-kv"><span>Rail règlement</span><span>{RAIL_LABELS[detailPayment.settlement_rail ?? 'wallet'] ?? detailPayment.settlement_rail ?? 'Wallet Bullpay'}</span></div>
+                    <div className="bp-kv"><span>Réf. règlement</span><span className="bp-mono" style={{fontSize: 11.5}}>{detailPayment.settlement_ref || '—'}</span></div>
                     <div className="bp-kv"><span>Expiration</span><span>{fmtDate(detailPayment.expires_at)}</span></div>
                   </div>
 
@@ -712,6 +726,21 @@ export default function MerchantDashboardPage() {
                   value={customerRef}
                   onChange={e => setCustomerRef(e.target.value)}
                 />
+              </div>
+
+              <div className="bp-field">
+                <label htmlFor="dash-rail">Rail de règlement</label>
+                <select
+                  id="dash-rail"
+                  className="bp-select"
+                  value={settlementRail}
+                  onChange={e => setSettlementRail(e.target.value)}
+                >
+                  <option value="wallet">Wallet Bullpay</option>
+                  <option value="mtn_momo">MTN MoMo</option>
+                  <option value="moov_money">Moov Money</option>
+                  <option value="wave">Wave</option>
+                </select>
               </div>
 
               <div className="bp-field">

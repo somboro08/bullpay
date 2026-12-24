@@ -1,4 +1,5 @@
 export type PaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+export type SettlementRail = 'wallet' | 'mtn_momo' | 'moov_money' | 'wave';
 
 export interface CreatePaymentRequestInput {
   amount_minor: number;
@@ -6,6 +7,7 @@ export interface CreatePaymentRequestInput {
   merchant_ref: string;
   description: string;
   customer_ref?: string;
+  settlement_rail?: SettlementRail;
   webhook_url?: string;
   require_digits_match?: boolean;
   expires_in_seconds?: number;
@@ -16,6 +18,7 @@ export interface PaymentRequest {
   id: string;
   status: PaymentStatus;
   amount_minor: number;
+  fee_minor?: number;
   currency: string;
   merchant_id: string;
   merchant_name: string;
@@ -23,6 +26,11 @@ export interface PaymentRequest {
   description: string;
   customer_ref?: string;
   confirm_digits?: string;
+  auth_method?: 'biometric' | 'pin';
+  reject_reason?: string;
+  settlement_rail?: SettlementRail;
+  settlement_ref?: string;
+  settled_at?: string;
   payment_url: string;
   deep_link: string;
   push_dispatched: boolean;

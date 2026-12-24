@@ -150,12 +150,18 @@ func (p *PostgresStore) EnsureMerchant(ctx context.Context, m Merchant) error {
 	return err
 }
 
-func (p *PostgresStore) RegisterDevice(ctx context.Context, customerRef, platform, pushToken string) (Device, error) {
+func (p *PostgresStore) RegisterDevice(ctx context.Context, customerRef, platform, pushToken, publicKeyPEM string) (Device, error) {
 	customerRef = strings.TrimSpace(customerRef)
 	platform = strings.ToLower(strings.TrimSpace(platform))
 	pushToken = strings.TrimSpace(pushToken)
+	publicKeyPEM = strings.TrimSpace(publicKeyPEM)
 	if customerRef == "" || pushToken == "" || (platform != "android" && platform != "ios") {
 		return Device{}, fmt.Errorf("%w: customer_ref, platform (android|ios) and push_token are required", ErrInvalidInput)
+	}
+	if publicKeyPEM != "" {
+		if err := ValidatePublicKeyPEM(publicKeyPEM); err != nil {
+			return Device{}, fmt.Errorf("%w: invalid public_key_pem: %v", ErrInvalidInput, err)
+		}
 	}
 
 	tx, err := p.pool.Begin(ctx)
@@ -166,24 +172,31 @@ func (p *PostgresStore) RegisterDevice(ctx context.Context, customerRef, platfor
 
 	// Auto-create user record if missing so devices FK constraint succeeds seamlessly.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO users (id, customer_ref, display_name)
-		VALUES ($1, $2, $2)
-		ON CONFLICT (customer_ref) DO NOTHING
-	`, "usr_"+randomHex(6), customerRef); err != nil {
+		INSERT INTO users (id, customer_ref, display_name, public_key_pem)
+		VALUES ($1, $2, $2, NULLIF($3, ''))
+		ON CONFLICT (customer_ref) DO UPDATE
+			SET public_key_pem = COALESCE(NULLIF($3, ''), users.public_key_pem)
+	`, "usr_"+randomHex(6), customerRef, publicKeyPEM); err != nil {
 		return Device{}, err
 	}
 
 	var dev Device
 	err = tx.QueryRow(ctx, `
-		INSERT INTO devices (id, customer_ref, platform, push_token, updated_at)
-		VALUES ($1, $2, $3, $4, NOW())
+		INSERT INTO devices (id, customer_ref, platform, push_token, public_key_pem, updated_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NOW())
 		ON CONFLICT (customer_ref, platform)
-		DO UPDATE SET push_token = EXCLUDED.push_token, updated_at = NOW()
-		RETURNING customer_ref, platform, push_token, updated_at
-	`, "dev_"+randomHex(6), customerRef, platform, pushToken).Scan(&dev.CustomerRef, &dev.Platform, &dev.PushToken, &dev.UpdatedAt)
+		DO UPDATE SET
+			push_token = EXCLUDED.push_token,
+			public_key_pem = COALESCE(EXCLUDED.public_key_pem, devices.public_key_pem),
+			updated_at = NOW()
+		RETURNING customer_ref, platform, push_token, COALESCE(public_key_pem, ''), updated_at
+	`, "dev_"+randomHex(6), customerRef, platform, pushToken, publicKeyPEM).Scan(
+		&dev.CustomerRef, &dev.Platform, &dev.PushToken, &dev.PublicKeyPEM, &dev.UpdatedAt,
+	)
 	if err != nil {
 		return Device{}, err
 	}
+	dev.HasPublicKey = dev.PublicKeyPEM != ""
 	if err := tx.Commit(ctx); err != nil {
 		return Device{}, err
 	}
@@ -193,18 +206,19 @@ func (p *PostgresStore) RegisterDevice(ctx context.Context, customerRef, platfor
 func (p *PostgresStore) LookupDevice(ctx context.Context, customerRef string) (Device, bool, error) {
 	var dev Device
 	err := p.pool.QueryRow(ctx, `
-		SELECT customer_ref, platform, push_token, updated_at
+		SELECT customer_ref, platform, push_token, COALESCE(public_key_pem, ''), updated_at
 		FROM devices
 		WHERE customer_ref = $1
 		ORDER BY updated_at DESC
 		LIMIT 1
-	`, strings.TrimSpace(customerRef)).Scan(&dev.CustomerRef, &dev.Platform, &dev.PushToken, &dev.UpdatedAt)
+	`, strings.TrimSpace(customerRef)).Scan(&dev.CustomerRef, &dev.Platform, &dev.PushToken, &dev.PublicKeyPEM, &dev.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, false, nil
 	}
 	if err != nil {
 		return Device{}, false, err
 	}
+	dev.HasPublicKey = dev.PublicKeyPEM != ""
 	return dev, true, nil
 }
 
@@ -399,25 +413,30 @@ func (p *PostgresStore) Create(ctx context.Context, merchant Merchant, in Create
 	if webhookURL == "" {
 		webhookURL = strings.TrimSpace(merchant.DefaultWebhook)
 	}
+	rail, ok := normalizeSettlementRail(in.SettlementRail)
+	if !ok {
+		return PaymentRequest{}, false, fmt.Errorf("%w: invalid settlement_rail (allowed: wallet, mtn_momo, moov_money, wave)", ErrInvalidInput)
+	}
 	expiresAt := now.Add(time.Duration(ttl) * time.Second)
 
 	pr, err := p.scanPaymentRow(tx.QueryRow(ctx, `
 		INSERT INTO payment_requests (
 			id, merchant_id, merchant_name, merchant_ref, amount_minor, fee_minor, currency,
 			description, customer_ref, status, require_digits_match, confirm_digits,
-			webhook_url, push_dispatched, expires_at, created_at
+			settlement_rail, webhook_url, push_dispatched, expires_at, created_at
 		) VALUES (
 			$1, $2, $3, $4, $5, 0, $6,
 			$7, NULLIF($8, ''), 'PENDING', $9, $10,
-			NULLIF($11, ''), FALSE, $12, $13
+			$11, NULLIF($12, ''), FALSE, $13, $14
 		)
 		RETURNING id, status, amount_minor, fee_minor, currency, merchant_id, merchant_name,
 			merchant_ref, description, COALESCE(customer_ref, ''), require_digits_match,
 			COALESCE(confirm_digits, ''), COALESCE(auth_method, ''), COALESCE(reject_reason, ''),
+			COALESCE(settlement_rail, ''), COALESCE(settlement_ref, ''), settled_at,
 			COALESCE(webhook_url, ''), push_dispatched, expires_at, created_at, resolved_at
 	`, id, merchant.ID, merchant.Name, strings.TrimSpace(in.MerchantRef), in.AmountMinor, currency,
 		strings.TrimSpace(in.Description), strings.TrimSpace(in.CustomerRef), in.RequireDigitsMatch, confirmDigits,
-		webhookURL, expiresAt, now))
+		rail, webhookURL, expiresAt, now))
 	if err != nil {
 		return PaymentRequest{}, false, err
 	}
@@ -570,7 +589,7 @@ func (p *PostgresStore) GetStats(ctx context.Context, merchantID string) (Stats,
 	return s, err
 }
 
-func (p *PostgresStore) Approve(ctx context.Context, id, digits, authMethod string) (PaymentRequest, []LedgerEntry, error) {
+func (p *PostgresStore) Approve(ctx context.Context, id, digits, authMethod string, settlement SettlementResult) (PaymentRequest, []LedgerEntry, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return PaymentRequest{}, nil, err
@@ -605,17 +624,31 @@ func (p *PostgresStore) Approve(ctx context.Context, id, digits, authMethod stri
 
 	feeMinor := ComputeFeeMinor(pr.AmountMinor, p.platformFeeBPS)
 	method := normalizeAuthMethod(authMethod)
+	rail := strings.TrimSpace(settlement.Rail)
+	if rail == "" {
+		rail = pr.SettlementRail
+	}
+	var settledAt *time.Time
+	if !settlement.SettledAt.IsZero() {
+		t := settlement.SettledAt
+		settledAt = &t
+	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE payment_requests
-		SET status = 'APPROVED', fee_minor = $2, auth_method = $3, resolved_at = $4
+		SET status = 'APPROVED', fee_minor = $2, auth_method = $3,
+			settlement_rail = NULLIF($4, ''), settlement_ref = NULLIF($5, ''), settled_at = $6,
+			resolved_at = $7
 		WHERE id = $1
-	`, id, feeMinor, method, now); err != nil {
+	`, id, feeMinor, method, rail, strings.TrimSpace(settlement.ProviderRef), settledAt, now); err != nil {
 		return PaymentRequest{}, nil, err
 	}
 	pr.Status = StatusApproved
 	pr.FeeMinor = feeMinor
 	pr.AuthMethod = method
+	pr.SettlementRail = rail
+	pr.SettlementRef = strings.TrimSpace(settlement.ProviderRef)
+	pr.SettledAt = settledAt
 	pr.ResolvedAt = &now
 
 	entries := BuildLedgerEntries(pr, feeMinor, now)
@@ -694,6 +727,7 @@ func (p *PostgresStore) ExpireDue(ctx context.Context, now time.Time, ids []stri
 			RETURNING id, status, amount_minor, fee_minor, currency, merchant_id, merchant_name,
 				merchant_ref, description, COALESCE(customer_ref, ''), require_digits_match,
 				COALESCE(confirm_digits, ''), COALESCE(auth_method, ''), COALESCE(reject_reason, ''),
+				COALESCE(settlement_rail, ''), COALESCE(settlement_ref, ''), settled_at,
 				COALESCE(webhook_url, ''), push_dispatched, expires_at, created_at, resolved_at
 		`, now, ids)
 	} else {
@@ -704,6 +738,7 @@ func (p *PostgresStore) ExpireDue(ctx context.Context, now time.Time, ids []stri
 			RETURNING id, status, amount_minor, fee_minor, currency, merchant_id, merchant_name,
 				merchant_ref, description, COALESCE(customer_ref, ''), require_digits_match,
 				COALESCE(confirm_digits, ''), COALESCE(auth_method, ''), COALESCE(reject_reason, ''),
+				COALESCE(settlement_rail, ''), COALESCE(settlement_ref, ''), settled_at,
 				COALESCE(webhook_url, ''), push_dispatched, expires_at, created_at, resolved_at
 		`, now)
 	}
@@ -831,6 +866,7 @@ const selectPaymentSQL = `
 	SELECT id, status, amount_minor, fee_minor, currency, merchant_id, merchant_name,
 		merchant_ref, description, COALESCE(customer_ref, ''), require_digits_match,
 		COALESCE(confirm_digits, ''), COALESCE(auth_method, ''), COALESCE(reject_reason, ''),
+		COALESCE(settlement_rail, ''), COALESCE(settlement_ref, ''), settled_at,
 		COALESCE(webhook_url, ''), push_dispatched, expires_at, created_at, resolved_at
 	FROM payment_requests
 `
@@ -846,6 +882,7 @@ func (p *PostgresStore) scanPaymentRow(row scanner) (PaymentRequest, error) {
 		&pr.ID, &status, &pr.AmountMinor, &pr.FeeMinor, &pr.Currency, &pr.MerchantID, &pr.MerchantName,
 		&pr.MerchantRef, &pr.Description, &pr.CustomerRef, &pr.RequireDigitsMatch,
 		&pr.ConfirmDigits, &pr.AuthMethod, &pr.RejectReason,
+		&pr.SettlementRail, &pr.SettlementRef, &pr.SettledAt,
 		&pr.WebhookURL, &pr.PushDispatched, &pr.ExpiresAt, &pr.CreatedAt, &pr.ResolvedAt,
 	)
 	if err != nil {
