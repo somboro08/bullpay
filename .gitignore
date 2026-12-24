@@ -16,6 +16,11 @@ apps/api/server
 *.keystore
 *.jks
 keystore.properties
+*.p8
+*firebase-adminsdk*.json
+service-account*.json
+google-services.json
+GoogleService-Info.plist
 
 # OS / IDE
 .DS_Store
