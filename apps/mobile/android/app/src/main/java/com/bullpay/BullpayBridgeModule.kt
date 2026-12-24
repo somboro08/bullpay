@@ -2,11 +2,14 @@ package com.bullpay
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -184,6 +187,68 @@ class BullpayBridgeModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("MODAL_LAUNCH_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun triggerTestPaymentNotification(promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager =
+                    reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (manager.getNotificationChannel(PushMessagingService.CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        PushMessagingService.CHANNEL_ID,
+                        "Demandes de paiement",
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "Alertes instantanées pour valider un paiement"
+                        enableVibration(true)
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            }
+
+            val prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedPhone = prefs.getString(KEY_CUSTOMER_REF, "") ?: ""
+            val simId = "sim-${System.currentTimeMillis()}"
+
+            val modalIntent = Intent(reactContext, PaymentModalActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(PaymentModalActivity.EXTRA_PAYMENT_ID, simId)
+                putExtra(PaymentModalActivity.EXTRA_MERCHANT_NAME, "Boutique Démo Bullpay")
+                putExtra(PaymentModalActivity.EXTRA_DESCRIPTION, "Simulation · Paiement Mobile Money")
+                putExtra(PaymentModalActivity.EXTRA_AMOUNT_MINOR, "5000")
+                putExtra(PaymentModalActivity.EXTRA_CURRENCY, "XOF")
+                putExtra(PaymentModalActivity.EXTRA_REQUIRE_DIGITS, false)
+                putExtra(PaymentModalActivity.EXTRA_IS_SIMULATION, true)
+                putExtra(PaymentModalActivity.EXTRA_MOBILE_MONEY_PHONE, savedPhone)
+            }
+
+            val pendingIntent = PendingIntent.getActivity(
+                reactContext,
+                simId.hashCode(),
+                modalIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(reactContext, PushMessagingService.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_iconsax_notification)
+                .setColor(ContextCompat.getColor(reactContext, R.color.bp_yellow_text))
+                .setContentTitle("Paiement • Boutique Démo Bullpay")
+                .setContentText("Appuyez pour payer 5 000 XOF via Mobile Money (Simulation)")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            val manager =
+                reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(simId.hashCode(), notification)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("TEST_NOTIF_ERROR", e.message, e)
         }
     }
 

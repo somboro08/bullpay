@@ -23,6 +23,7 @@ interface BullpayBridgeNative {
     currency: string,
     requireDigits: boolean,
   ): Promise<boolean>;
+  triggerTestPaymentNotification(): Promise<boolean>;
 }
 
 const NativeBridge = NativeModules.BullpayBridge as BullpayBridgeNative | undefined;
@@ -112,6 +113,13 @@ export async function launchNativePaymentModal(
       currency,
       requireDigits,
     );
+  }
+  return false;
+}
+
+export async function triggerTestPaymentNotification(): Promise<boolean> {
+  if (Platform.OS === 'android' && NativeBridge) {
+    return NativeBridge.triggerTestPaymentNotification();
   }
   return false;
 }

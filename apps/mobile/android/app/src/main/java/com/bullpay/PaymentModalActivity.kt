@@ -40,6 +40,7 @@ class PaymentModalActivity : AppCompatActivity() {
 
     private lateinit var paymentId: String
     private var requireDigits = false
+    private var isSimulation = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +51,7 @@ class PaymentModalActivity : AppCompatActivity() {
             finish()
             return
         }
+        isSimulation = intent.getBooleanExtra(EXTRA_IS_SIMULATION, false) || paymentId.startsWith("sim-")
 
         val formContainer = findViewById<LinearLayout>(R.id.formContainer)
         val resultContainer = findViewById<LinearLayout>(R.id.resultContainer)
@@ -62,6 +64,8 @@ class PaymentModalActivity : AppCompatActivity() {
         val digitsContainer = findViewById<LinearLayout>(R.id.digitsContainer)
         val etDigit1 = findViewById<EditText>(R.id.etDigit1)
         val etDigit2 = findViewById<EditText>(R.id.etDigit2)
+        val mobileMoneyContainer = findViewById<LinearLayout>(R.id.mobileMoneyContainer)
+        val etMobileMoney = findViewById<EditText>(R.id.etMobileMoney)
         val tvError = findViewById<TextView>(R.id.tvError)
         val btnReject = findViewById<Button>(R.id.btnReject)
         val btnApprove = findViewById<Button>(R.id.btnApprove)
@@ -82,12 +86,25 @@ class PaymentModalActivity : AppCompatActivity() {
             etDigit1.requestFocus()
         }
 
-        if (intent.getStringExtra(EXTRA_MERCHANT_NAME) == null) {
+        if (isSimulation) {
+            mobileMoneyContainer.visibility = View.VISIBLE
+            val savedPhone = getSharedPreferences(BullpayBridgeModule.PREFS_NAME, MODE_PRIVATE)
+                .getString(BullpayBridgeModule.KEY_CUSTOMER_REF, "") ?: ""
+            val initialPhone = intent.getStringExtra(EXTRA_MOBILE_MONEY_PHONE) ?: savedPhone
+            if (initialPhone.isNotEmpty()) {
+                etMobileMoney.setText(initialPhone)
+            }
+            etMobileMoney.requestFocus()
+        } else if (intent.getStringExtra(EXTRA_MERCHANT_NAME) == null) {
             fetchPaymentDetails(tvMerchant, tvAmount, tvDescription, digitsContainer, etDigit1, tvError)
         }
 
         btnReject.setOnClickListener {
             setButtonsEnabled(btnReject, btnApprove, false)
+            if (isSimulation) {
+                showResultAndClose(false, formContainer, resultContainer, tvResultTitle, tvResultSub)
+                return@setOnClickListener
+            }
             submitDecision(
                 approve = false,
                 digits = "",
@@ -100,6 +117,13 @@ class PaymentModalActivity : AppCompatActivity() {
         }
 
         btnApprove.setOnClickListener {
+            val mobileMoney = etMobileMoney.text.toString().replace("\\s+".toRegex(), "").trim()
+            if (isSimulation && mobileMoney.length < 8) {
+                showError(tvError, "Saisissez un numéro Mobile Money valide pour la simulation.")
+                shakeView(mobileMoneyContainer)
+                return@setOnClickListener
+            }
+
             val digits = "${etDigit1.text}${etDigit2.text}".trim()
             if (requireDigits && digits.length != 2) {
                 showError(tvError, "Saisissez les 2 chiffres affichés chez le marchand.")
@@ -115,6 +139,17 @@ class PaymentModalActivity : AppCompatActivity() {
                 payloadToSign = payloadToSign,
                 onSuccess = { signatureBase64, method ->
                     setButtonsEnabled(btnReject, btnApprove, false)
+                    if (isSimulation) {
+                        showResultAndClose(
+                            approved = true,
+                            formContainer = formContainer,
+                            resultContainer = resultContainer,
+                            tvResultTitle = tvResultTitle,
+                            tvResultSub = tvResultSub,
+                            customSub = "Simulation · Mobile Money $mobileMoney"
+                        )
+                        return@authenticateAndSign
+                    }
                     submitDecision(
                         approve = true,
                         digits = digits,
@@ -129,6 +164,17 @@ class PaymentModalActivity : AppCompatActivity() {
                 },
                 onFallbackPin = {
                     setButtonsEnabled(btnReject, btnApprove, false)
+                    if (isSimulation) {
+                        showResultAndClose(
+                            approved = true,
+                            formContainer = formContainer,
+                            resultContainer = resultContainer,
+                            tvResultTitle = tvResultTitle,
+                            tvResultSub = tvResultSub,
+                            customSub = "Simulation · Mobile Money $mobileMoney"
+                        )
+                        return@authenticateAndSign
+                    }
                     submitDecision(
                         approve = true,
                         digits = digits,
@@ -264,12 +310,13 @@ class PaymentModalActivity : AppCompatActivity() {
         formContainer: LinearLayout,
         resultContainer: LinearLayout,
         tvResultTitle: TextView,
-        tvResultSub: TextView
+        tvResultSub: TextView,
+        customSub: String? = null
     ) {
         formContainer.visibility = View.GONE
         tvResultTitle.text = if (approved) "Paiement confirmé" else "Paiement refusé"
         tvResultTitle.setTextColor(getColor(if (approved) R.color.bp_success else R.color.bp_danger))
-        tvResultSub.text = if (approved) "Retour à votre application…" else "Aucun montant débité."
+        tvResultSub.text = customSub ?: if (approved) "Retour à votre application…" else "Aucun montant débité."
 
         resultContainer.alpha = 0f
         resultContainer.translationY = 12f
@@ -325,5 +372,7 @@ class PaymentModalActivity : AppCompatActivity() {
         const val EXTRA_AMOUNT_MINOR = "amount_minor"
         const val EXTRA_CURRENCY = "currency"
         const val EXTRA_REQUIRE_DIGITS = "require_digits_match"
+        const val EXTRA_IS_SIMULATION = "is_simulation"
+        const val EXTRA_MOBILE_MONEY_PHONE = "mobile_money_phone"
     }
 }

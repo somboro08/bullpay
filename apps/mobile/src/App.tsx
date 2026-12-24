@@ -45,6 +45,7 @@ import {
   openSystemNotificationSettings,
   requestAndSetupNotifications,
   saveDeviceConfig,
+  triggerTestPaymentNotification,
 } from './nativeBridge';
 import {colors, radius, spacing, typography} from './theme';
 import {ActivityItem, PaymentStatus} from './types';
@@ -525,6 +526,21 @@ export default function App() {
                 <Text style={styles.summaryCountText}>{approvedStats.count} validée(s)</Text>
               </View>
             </View>
+
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={async () => {
+                const ok = await triggerTestPaymentNotification();
+                setSyncText(
+                  ok
+                    ? 'Notification test envoyée — appuyez dessus dans la barre'
+                    : 'Activez les notifications pour tester',
+                );
+              }}>
+              <Text style={styles.secondaryBtnText}>
+                Tester une notification de paiement (Simulation)
+              </Text>
+            </Pressable>
 
             <View style={{gap: spacing.buttonGap}}>
               <View style={styles.inputCapsule}>
