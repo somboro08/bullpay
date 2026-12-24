@@ -55,19 +55,25 @@ jobs:
           ./apps/mobile/android/generate-keystore.sh debug
 
       - name: Configure release signing (if GitHub Secrets are set)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/mobile/android/app/bullpay-release.keystore
-          echo "BULLPAY_STORE_FILE=bullpay-release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/mobile/android/app/bullpay-release.keystore
+            echo "BULLPAY_STORE_FILE=bullpay-release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; falling back to debug signing."
+          fi
 
       - name: Configure google-services.json (if GitHub Secret is set)
-        if: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > apps/mobile/android/app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > apps/mobile/android/app/google-services.json
+          else
+            echo "No GOOGLE_SERVICES_JSON_BASE64 secret set; skipping google-services plugin."
+          fi
 
       - name: Build APK
         working-directory: apps/mobile/android
