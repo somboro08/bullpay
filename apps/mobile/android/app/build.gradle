@@ -1,0 +1,95 @@
+import java.util.Properties
+
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react {
+    autolinkLibrariesWithApp()
+}
+
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+def releaseStoreFile = keystoreProps.getProperty("BULLPAY_STORE_FILE") ?: System.getenv("BULLPAY_STORE_FILE")
+def releaseStorePassword = keystoreProps.getProperty("BULLPAY_STORE_PASSWORD") ?: System.getenv("BULLPAY_STORE_PASSWORD")
+def releaseKeyAlias = keystoreProps.getProperty("BULLPAY_KEY_ALIAS") ?: System.getenv("BULLPAY_KEY_ALIAS")
+def releaseKeyPassword = keystoreProps.getProperty("BULLPAY_KEY_PASSWORD") ?: System.getenv("BULLPAY_KEY_PASSWORD")
+
+def hasReleaseKeystore = releaseStoreFile != null && file(releaseStoreFile).exists() &&
+    releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
+
+android {
+    ndkVersion "27.1.12297006"
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.bullpay"
+
+    defaultConfig {
+        applicationId "com.bullpay"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    signingConfigs {
+        debug {
+            if (file("bullpay-debug.keystore").exists()) {
+                storeFile file("bullpay-debug.keystore")
+                storePassword System.getenv("BULLPAY_STORE_PASSWORD") ?: "bullpay_debug_pass"
+                keyAlias "bullpay-debug"
+                keyPassword System.getenv("BULLPAY_STORE_PASSWORD") ?: "bullpay_debug_pass"
+            }
+        }
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            } else {
+                // Fallback sur la signature debug si aucun keystore release n'est fourni (ex: CI sans secret)
+                storeFile signingConfigs.debug.storeFile
+                storePassword signingConfigs.debug.storePassword
+                keyAlias signingConfigs.debug.keyAlias
+                keyPassword signingConfigs.debug.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation("io.github.react-native-community:jsc-android:2026004.+")
+    }
+
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
+}
+
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+}

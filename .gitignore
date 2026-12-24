@@ -7,6 +7,9 @@ node_modules/
 dist/
 out/
 apps/api/server
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
 *.log
 
 # Environment & secrets

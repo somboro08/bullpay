@@ -14,6 +14,11 @@
     "react-native-svg": "^15.11.2"
   },
   "devDependencies": {
+    "@react-native-community/cli": "15.0.1",
+    "@react-native-community/cli-platform-android": "15.0.1",
+    "@react-native/babel-preset": "0.78.0",
+    "@react-native/gradle-plugin": "0.78.0",
+    "@react-native/metro-config": "0.78.0",
     "@types/react": "^19.0.0",
     "typescript": "^5.7.0"
   }
