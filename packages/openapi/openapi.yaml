@@ -1,0 +1,372 @@
+openapi: 3.1.0
+info:
+  title: Bullpay API
+  version: 0.1.0
+  description: |
+    Source unique de vérité pour l'orchestrateur de paiement Bullpay et la génération
+    automatique des SDK serveur (TypeScript/Node, PHP, Python, Go, Java, C#).
+servers:
+  - url: https://api.bullpay.example
+    description: Production (à remplacer)
+  - url: http://localhost:8080
+    description: Local dev
+
+security:
+  - MerchantApiKey: []
+
+paths:
+  /healthz:
+    get:
+      summary: Vérification de santé du service
+      security: []
+      responses:
+        "200":
+          description: Service opérationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /v1/devices/register:
+    post:
+      summary: Enregistrer un token push FCM/APNs pour un utilisateur
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterDeviceRequest"
+      responses:
+        "200":
+          description: Appareil enregistré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+
+  /v1/payments/requests:
+    post:
+      summary: Créer une demande de paiement (Push-to-Pay + lien universel)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Clé unique empêchant la double création de paiement en cas de retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+      responses:
+        "201":
+          description: Demande créée (et push déclenché si customer_ref est connu)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/payments/requests/{id}:
+    get:
+      summary: Consulter le statut d'une demande de paiement
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: Détails de la demande (vue publique sécurisée pour modal/web fallback)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicPaymentView"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/payments/requests/{id}/confirm:
+    post:
+      summary: Approuver un paiement depuis le modal natif (PIN / Biométrie / chiffres)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPaymentRequest"
+      responses:
+        "200":
+          description: Paiement approuvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Session déjà traitée ou expirée
+
+  /v1/payments/requests/{id}/reject:
+    post:
+      summary: Refuser une demande de paiement depuis le modal natif
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  example: user_cancelled
+      responses:
+        "200":
+          description: Paiement refusé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentRequest"
+        "409":
+          description: Session déjà traitée ou expirée
+
+webhooks:
+  payment.succeeded:
+    post:
+      summary: Webhook signé envoyé au marchand après approbation
+      parameters:
+        - name: X-Bullpay-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+          description: "Format: t=<unix_ts>,v1=<hmac_sha256_hex(ts + '.' + raw_body)>"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEvent"
+      responses:
+        "200":
+          description: Accusé de réception marchand
+
+components:
+  securitySchemes:
+    MerchantApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    PaymentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: pay_01JXYZ...
+
+  responses:
+    BadRequest:
+      description: Requête invalide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Clé API absente ou invalide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    PaymentStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, EXPIRED]
+
+    CreatePaymentRequest:
+      type: object
+      required: [amount_minor, currency, merchant_ref, description]
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Montant en plus petite unité (ex. 5000 pour 5 000 XOF, ou 1999 pour 19.99 EUR).
+          example: 5000
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: XOF
+        merchant_ref:
+          type: string
+          example: order_4291
+        description:
+          type: string
+          example: Commande Boutique Soleil
+        customer_ref:
+          type: string
+          description: Identifiant ou numéro de téléphone de l'utilisateur Bullpay pour déclencher le push instantané.
+          example: "+2290102030405"
+        webhook_url:
+          type: string
+          format: uri
+          example: https://merchant.example/webhooks/bullpay
+        require_digits_match:
+          type: boolean
+          default: false
+          description: Active une vérification à 2 chiffres (façon GitHub number matching) pour les paiements initiés sur un autre appareil.
+        expires_in_seconds:
+          type: integer
+          minimum: 60
+          maximum: 900
+          default: 300
+
+    PaymentRequest:
+      type: object
+      required: [id, status, amount_minor, currency, merchant_name, merchant_ref, description, payment_url, deep_link, expires_at, created_at]
+      properties:
+        id:
+          type: string
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        merchant_id:
+          type: string
+        merchant_name:
+          type: string
+        merchant_ref:
+          type: string
+        description:
+          type: string
+        customer_ref:
+          type: string
+        confirm_digits:
+          type: string
+          description: Code à 2 chiffres affiché au marchand si require_digits_match=true.
+        payment_url:
+          type: string
+          format: uri
+        deep_link:
+          type: string
+        push_dispatched:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+
+    PublicPaymentView:
+      type: object
+      required: [id, status, amount_minor, currency, merchant_name, description, deep_link, require_digits_match, expires_at]
+      properties:
+        id:
+          type: string
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        merchant_name:
+          type: string
+        description:
+          type: string
+        deep_link:
+          type: string
+        require_digits_match:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+
+    ConfirmPaymentRequest:
+      type: object
+      properties:
+        digits:
+          type: string
+          description: Code à 2 chiffres saisi par l'utilisateur (si requis).
+        auth_method:
+          type: string
+          enum: [biometric, pin]
+          default: pin
+        pin_proof:
+          type: string
+          description: Preuve signée de vérification PIN/biométrie (en production, signature matérielle Keystore/Secure Enclave).
+
+    RegisterDeviceRequest:
+      type: object
+      required: [customer_ref, platform, push_token]
+      properties:
+        customer_ref:
+          type: string
+          example: "+2290102030405"
+        platform:
+          type: string
+          enum: [android, ios]
+        push_token:
+          type: string
+
+    Device:
+      type: object
+      properties:
+        customer_ref:
+          type: string
+        platform:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+
+    WebhookEvent:
+      type: object
+      required: [event_id, type, created_at, data]
+      properties:
+        event_id:
+          type: string
+        type:
+          type: string
+          enum: [payment.succeeded, payment.rejected, payment.expired]
+        created_at:
+          type: string
+          format: date-time
+        data:
+          $ref: "#/components/schemas/PaymentRequest"
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

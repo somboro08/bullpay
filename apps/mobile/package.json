@@ -1,0 +1,20 @@
+{
+  "name": "@bullpay/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start"
+  },
+  "dependencies": {
+    "iconsax-react-native": "^0.0.8",
+    "react": "19.0.0",
+    "react-native": "0.78.0",
+    "react-native-svg": "^15.11.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

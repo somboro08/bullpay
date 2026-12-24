@@ -1,0 +1,12 @@
+{
+  "name": "bullpay-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "api:dev": "cd apps/api && go run ./cmd/server",
+    "api:test": "cd apps/api && go test -v ./...",
+    "sdk:build": "pnpm --filter @bullpay/pay-js build",
+    "web:dev": "pnpm --filter @bullpay/web dev",
+    "mobile:android": "pnpm --filter @bullpay/mobile android"
+  }
+}

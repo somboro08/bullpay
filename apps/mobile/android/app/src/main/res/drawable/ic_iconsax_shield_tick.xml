@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconsax ShieldTick (Bold filled) matching reference iconography -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/bp_yellow"
+        android:pathData="M18.42,4.18L13.43,2.31C12.58,1.99 11.42,1.99 10.57,2.31L5.58,4.18C4.42,4.62 3.5,5.95 3.5,7.18V14.59C3.5,15.77 4.28,17.32 5.23,18.03L9.53,21.24C10.94,22.3 13.26,22.3 14.67,21.24L18.97,18.03C19.92,17.32 20.7,15.77 20.7,14.59V7.18C20.7,5.95 19.78,4.62 18.42,4.18ZM15.48,10.02L11.18,14.32C11.03,14.47 10.84,14.54 10.65,14.54C10.46,14.54 10.27,14.47 10.12,14.32L8.52,12.72C8.23,12.43 8.23,11.95 8.52,11.66C8.81,11.37 9.29,11.37 9.58,11.66L10.65,12.73L14.42,8.96C14.71,8.67 15.19,8.67 15.48,8.96C15.77,9.25 15.77,9.73 15.48,10.02Z" />
+</vector>

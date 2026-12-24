@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bullpay — Style de référence : noir-gris mat & jaune ambré -->
+    <color name="bp_bg">#0D0D0D</color>
+    <color name="bp_surface_top">#19191B</color>
+    <color name="bp_surface_bottom">#121213</color>
+    <color name="bp_input_bg">#1A1A1C</color>
+    <color name="bp_border">#2B2B2E</color>
+    <color name="bp_border_subtle">#222225</color>
+
+    <color name="bp_text">#FFFFFF</color>
+    <color name="bp_text_secondary">#A1A1A6</color>
+    <color name="bp_text_muted">#84848A</color>
+
+    <color name="bp_yellow">#FFC107</color>
+    <color name="bp_yellow_text">#F5C13A</color>
+    <color name="bp_yellow_tint">#2B2205</color>
+    <color name="bp_yellow_badge">#332908</color>
+    <color name="bp_yellow_ink">#0D0D0D</color>
+
+    <color name="bp_success">#3DD68C</color>
+    <color name="bp_danger">#F06A78</color>
+    <color name="bp_danger_ripple">#1AF06A78</color>
+</resources>

@@ -1,0 +1,64 @@
+/* Bullpay Design Tokens — Alignés sur les maquettes de référence
+ * Fond noir-gris mat (#0D0D0D), surfaces #1A1A1C sans bordures lourdes,
+ * jaune ambré franc (#FFC107), conteneurs teintés #332908, boutons full-pill.
+ */
+:root {
+  /* Surfaces */
+  --bp-bg: #0d0d0d;
+  --bp-bg-elevated: #141416;
+  --bp-surface: #1a1a1c;
+  --bp-surface-strong: #202023;
+  --bp-surface-hover: #26262a;
+
+  /* Gradient très léger et discret */
+  --bp-gradient-canvas:
+    radial-gradient(900px 480px at 50% -15%, rgba(255, 255, 255, 0.03), transparent 65%),
+    linear-gradient(180deg, #111112 0%, #0b0b0b 100%);
+  --bp-gradient-modal:
+    linear-gradient(180deg, #19191b 0%, #121213 100%);
+  --bp-gradient-card:
+    linear-gradient(180deg, #18181a 0%, #131315 100%);
+
+  /* Bordures fines */
+  --bp-border: rgba(255, 255, 255, 0.08);
+  --bp-border-strong: rgba(255, 255, 255, 0.14);
+  --bp-border-focus: #ffc107;
+
+  /* Textes */
+  --bp-text: #ffffff;
+  --bp-text-secondary: #a1a1a6;
+  --bp-text-muted: #84848a;
+  --bp-text-dim: #5c5c62;
+
+  /* Accent Jaune Ambré & Teintes Signature */
+  --bp-yellow: #ffc107;
+  --bp-yellow-text: #f5c13a;
+  --bp-yellow-hover: #ffca2c;
+  --bp-yellow-active: #e6ac00;
+  --bp-yellow-tint: #2b2205;
+  --bp-yellow-badge: #332908;
+  --bp-yellow-soft: rgba(255, 193, 7, 0.14);
+  --bp-yellow-ink: #0d0d0d;
+
+  /* Statuts / barre de synchronisation */
+  --bp-success: #3dd68c;
+  --bp-success-bg: #0f2d1d;
+  --bp-warning-bg: #2e2406;
+  --bp-danger: #f06a78;
+  --bp-danger-soft: rgba(240, 106, 120, 0.12);
+
+  /* Rayons généreux (fidèles aux captures) */
+  --bp-radius-sm: 12px;
+  --bp-radius-md: 16px;
+  --bp-radius-lg: 20px;
+  --bp-radius-xl: 24px;
+  --bp-radius-pill: 9999px;
+
+  /* Courbes d'animation */
+  --bp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --bp-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Typographie droite et lisible */
+  --bp-font-sans: "Inter", "SF Pro Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --bp-font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
