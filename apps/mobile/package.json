@@ -8,10 +8,11 @@
     "start": "react-native start"
   },
   "dependencies": {
+    "@babel/runtime": "^8.1.8",
     "iconsax-react-native": "^0.0.8",
     "react": "19.0.0",
     "react-native": "0.78.0",
-    "react-native-svg": "^15.11.2"
+    "react-native-svg": "15.11.2"
   },
   "devDependencies": {
     "@react-native-community/cli": "15.0.1",
