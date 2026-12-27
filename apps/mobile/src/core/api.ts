@@ -1,3 +1,4 @@
+import {API_URL} from '../config';
 import {native} from './native';
 
 export type Status = 'PENDING' | 'PROCESSING' | 'UNKNOWN' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'FAILED';
@@ -27,8 +28,11 @@ export class ApiError extends Error {
   }
 }
 
-/** En production l'adresse doit être en HTTPS ; 10.0.2.2 désigne le PC hôte de l'émulateur. */
-const DEFAULT_URL = __DEV__ ? 'http://10.0.2.2:8080' : 'https://api.bullpay.example';
+/** Hors développement, seul le HTTPS passe ; 10.0.2.2 désigne le PC hôte de l'émulateur. */
+const DEFAULT_URL = API_URL || (__DEV__ ? 'http://10.0.2.2:8080' : 'https://');
+
+/** Sans adresse intégrée à la compilation, l'utilisateur peut la saisir. */
+export const serverIsConfigurable = __DEV__ || !API_URL;
 
 let baseUrl = DEFAULT_URL;
 let tokens: Tokens | null = null;

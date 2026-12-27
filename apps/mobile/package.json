@@ -5,7 +5,9 @@
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",
-    "start": "react-native start"
+    "start": "react-native start",
+    "typecheck": "tsc --noEmit",
+    "bundle:check": "react-native bundle --platform android --dev false --entry-file index.js --bundle-output /tmp/bullpay.bundle --assets-dest /tmp/bullpay-assets"
   },
   "dependencies": {
     "@babel/runtime": "^8.1.8",

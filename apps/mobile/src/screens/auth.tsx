@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Animated, View} from 'react-native';
 import {ArrowRight, Lock1, Mobile, SecuritySafe, Sms, Wallet3, WifiSquare} from 'iconsax-react-native';
-import {api, getBaseUrl, setBaseUrl, Tokens, User} from '../core/api';
+import {api, getBaseUrl, serverIsConfigurable, setBaseUrl, Tokens, User} from '../core/api';
 import {native} from '../core/native';
 import {useSession} from '../core/session';
 import {Appear, Button, ErrorText, Field, Screen, State, Txt} from '../ui/kit';
@@ -105,10 +105,10 @@ export function SignIn() {
         <Hero icon={Mobile} title="Votre numéro" text="Nous vous envoyons un code par SMS pour vérifier qu'il est bien à vous." />
         <Field label="Numéro avec l'indicatif du pays" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoFocus />
         <ErrorText message={error} />
-        {__DEV__ ? (
+        {serverIsConfigurable ? (
           server === null
             ? <Button label="Adresse du serveur" tone="plain" onPress={() => setServer(getBaseUrl())} />
-            : <Field label="Adresse du serveur (test)" value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} />
+            : <Field label="Adresse du serveur" value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} />
         ) : null}
       </Screen>
     );

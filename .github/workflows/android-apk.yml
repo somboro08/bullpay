@@ -49,6 +49,15 @@ jobs:
       - name: Install mobile dependencies
         run: pnpm install --frozen-lockfile --filter @bullpay/mobile
 
+      - name: Set the production API address (repository variable BULLPAY_API_URL)
+        env:
+          API_URL: ${{ vars.BULLPAY_API_URL }}
+        run: |
+          if [ -n "$API_URL" ]; then
+            case "$API_URL" in https://*) ;; *) echo "BULLPAY_API_URL must use https"; exit 1 ;; esac
+            node -e 'require("fs").writeFileSync("apps/mobile/src/config.ts", "export const API_URL = " + JSON.stringify(process.env.API_URL) + ";\n")'
+          fi
+
       - name: Prepare debug keystore
         run: |
           chmod +x apps/mobile/android/generate-keystore.sh

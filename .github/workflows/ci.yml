@@ -1,15 +1,30 @@
 name: CI
 
+# Toute branche poussée est vérifiée, pas seulement main.
 on:
   push:
-    branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   api:
-    name: Go API (vet, test, build)
+    name: API Go (format, vet, tests, build)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
     defaults:
       run:
         working-directory: apps/api
@@ -19,15 +34,28 @@ jobs:
         with:
           go-version-file: apps/api/go.mod
           cache-dependency-path: apps/api/go.sum
+      - name: Format
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
       - name: Vet
         run: go vet ./...
-      - name: Test
-        run: go test -race -v ./...
+      - name: Unit, HTTP and PostgreSQL tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres?sslmode=disable
+        run: go test -race ./...
+      - name: Offline build (no third-party code)
+        run: go build -tags nodeps -o /dev/null ./cmd/server
       - name: Build
         run: go build -o /tmp/bullpay-api ./cmd/server
+      - name: Start the server and check its health
+        run: |
+          DATABASE_URL="postgres://postgres:ci@localhost:5432/postgres?sslmode=disable" /tmp/bullpay-api &
+          for i in $(seq 1 20); do curl -fs localhost:8080/healthz && exit 0; sleep 1; done
+          exit 1
+      - name: Docker image
+        run: docker build -t bullpay-api .
 
   web-and-sdk:
-    name: SDK JS & Next.js Web
+    name: SDK et web (types, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,29 +66,67 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --filter @bullpay/pay-js --filter @bullpay/web
-      - name: Build SDK JS
-        run: pnpm --filter @bullpay/pay-js build
-      - name: Build Next.js Web
-        run: pnpm --filter @bullpay/web build
+      - run: pnpm install --frozen-lockfile --filter @bullpay/pay-js --filter @bullpay/web
+      - run: pnpm --filter @bullpay/pay-js build
+      - run: pnpm --filter @bullpay/web build
 
-  openapi:
-    name: OpenAPI YAML validation
+  mobile:
+    name: Mobile (types, bundle)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @bullpay/mobile
+      - run: pnpm --filter @bullpay/mobile typecheck
+      - run: pnpm --filter @bullpay/mobile bundle:check
+
+  android:
+    name: Android (compilation Kotlin, APK debug)
+    runs-on: ubuntu-latest
+    needs: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: pnpm install --frozen-lockfile --filter @bullpay/mobile
+      - name: Compile
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bullpay-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  contract:
+    name: Contrat OpenAPI
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate OpenAPI YAML syntax
+      - run: python3 -m pip install --quiet pyyaml
+      - name: The YAML is valid and up to date
         run: |
-          python3 -m pip install --quiet pyyaml
-          python3 - <<'PY'
-          import yaml
-          with open("packages/openapi/openapi.yaml", "r", encoding="utf-8") as f:
-              spec = yaml.safe_load(f)
-          assert spec.get("openapi", "").startswith("3."), "Invalid OpenAPI version"
-          assert "/v1/payments/requests" in spec.get("paths", {}), "Missing payments endpoint"
-          print("OpenAPI YAML valid:", spec["info"]["title"], spec["info"]["version"])
-          PY
+          python3 scripts/gen-openapi.py
+          git diff --exit-code packages/openapi/openapi.yaml
+          python3 -c "import yaml; yaml.safe_load(open('packages/openapi/openapi.yaml', encoding='utf-8'))"
