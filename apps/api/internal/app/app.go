@@ -113,9 +113,11 @@ func New(cfg config.Config, d Deps) *App {
 	a.Notifications = &notifications.Module{DB: d.DB, Sender: d.Push,
 		Devices: func(ctx context.Context, phone string) ([]notifications.Device, error) {
 			list, err := a.Identity.DevicesByPhone(ctx, phone)
-			out := make([]notifications.Device, len(list))
-			for i, x := range list {
-				out[i] = notifications.Device{CustomerRef: phone, Platform: x.Platform, PushToken: x.PushToken}
+			var out []notifications.Device
+			for _, x := range list {
+				if x.PushToken != "" { // a device may only hold a signing key
+					out = append(out, notifications.Device{CustomerRef: phone, Platform: x.Platform, PushToken: x.PushToken})
+				}
 			}
 			return out, err
 		}}

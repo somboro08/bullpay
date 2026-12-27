@@ -12,7 +12,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:theme="@style/AppTheme">
 
         <!-- Application React Native principale -->
@@ -25,43 +25,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
-
-        <!--
-          MODAL FLOTTANT NATIF (même technique que GitHub Authentication Request)
-          - taskAffinity="" + singleInstance : n'ouvre PAS l'app principale derrière
-          - excludeFromRecents="true" : invisible dans le multitâche
-          - Theme.PaymentModalDialog : fenêtre transparente & fond assombri
-          - Appelle finish() après validation -> retour immédiat sur Facebook/Instagram/LinkedIn
-        -->
-        <activity
-            android:name=".PaymentModalActivity"
-            android:exported="true"
-            android:launchMode="singleInstance"
-            android:taskAffinity=""
-            android:excludeFromRecents="true"
-            android:theme="@style/Theme.PaymentModalDialog"
-            android:windowSoftInputMode="adjustResize">
-
-            <!-- Deep link custom : bullpay://pay/{id} -->
+            <!-- bullpay://pay/{id} -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="bullpay"
-                    android:host="pay" />
+                <data android:scheme="bullpay" android:host="pay" />
             </intent-filter>
-
-            <!-- Android App Links : https://pay.bullpay.example/p/{id} -->
+            <!-- https://{domaine}/p/{id} ; le domaine réel reste à choisir -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="pay.bullpay.example"
-                    android:pathPrefix="/p/" />
+                <data android:scheme="https" android:host="pay.bullpay.example" android:pathPrefix="/p/" />
             </intent-filter>
         </activity>
 

@@ -465,8 +465,9 @@ func parseKey(pemText string) (*ecdsa.PublicKey, error) {
 // requires the PIN, so a stolen token cannot add its own key.
 func (s *Service) RegisterDevice(ctx context.Context, sess Session, platform, pushToken, publicKeyPEM, pin string) error {
 	platform, pushToken = strings.ToLower(strings.TrimSpace(platform)), strings.TrimSpace(pushToken)
-	if (platform != "android" && platform != "ios") || pushToken == "" || len(pushToken) > 4096 {
-		return apperr.Invalid("platform (android|ios) et push_token obligatoires")
+	if (platform != "android" && platform != "ios") || len(pushToken) > 4096 ||
+		(pushToken == "" && strings.TrimSpace(publicKeyPEM) == "") {
+		return apperr.Invalid("platform (android|ios) et push_token ou clé publique obligatoires")
 	}
 	publicKeyPEM = strings.TrimSpace(publicKeyPEM)
 	if publicKeyPEM != "" {
@@ -487,7 +488,10 @@ func (s *Service) RegisterDevice(ctx context.Context, sess Session, platform, pu
 			switch {
 			case other.ID == d.ID:
 				d.PublicKeyPEM = other.PublicKeyPEM
-			case other.PushToken == pushToken: // the phone changed hands or session
+				if pushToken == "" {
+					pushToken = other.PushToken
+				}
+			case pushToken != "" && other.PushToken == pushToken: // the phone changed hands or session
 				if err := tx.Delete(devices, other.ID); err != nil {
 					return err
 				}

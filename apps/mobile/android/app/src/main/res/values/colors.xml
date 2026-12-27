@@ -1,25 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Bullpay Design System (Kimi + Meta + Flex) -->
-    <color name="bp_bg">#0F120F</color>
-    <color name="bp_surface_top">#1B1F1C</color>
-    <color name="bp_surface_bottom">#151815</color>
-    <color name="bp_input_bg">#242628</color>
-    <color name="bp_border">#14FFFFFF</color>
-    <color name="bp_border_subtle">#14FFFFFF</color>
-
-    <color name="bp_text">#F5F5F5</color>
-    <color name="bp_text_secondary">#9CA3AF</color>
-    <color name="bp_text_muted">#8E9297</color>
-
-    <!-- Bouton pilule principal (Kimi) & Accentuation principale (Flex) -->
-    <color name="bp_yellow">#EDEDED</color>
-    <color name="bp_yellow_text">#22C55E</color>
-    <color name="bp_yellow_tint">#1422C55E</color>
-    <color name="bp_yellow_badge">#2422C55E</color>
-    <color name="bp_yellow_ink">#0A0A0A</color>
-
-    <color name="bp_success">#22C55E</color>
-    <color name="bp_danger">#EF4444</color>
-    <color name="bp_danger_ripple">#1AEF4444</color>
+    <color name="bp_bg">#FFFFFF</color>
+    <color name="bp_primary">#008069</color>
 </resources>

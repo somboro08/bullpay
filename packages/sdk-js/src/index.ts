@@ -1,5 +1,10 @@
-export type PaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
-export type SettlementRail = 'wallet' | 'mtn_momo' | 'moov_money' | 'wave';
+export type PaymentStatus =
+  | 'PENDING' | 'PROCESSING' | 'UNKNOWN' | 'APPROVED'
+  | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'FAILED';
+
+/** Un statut final ne changera plus. PROCESSING et UNKNOWN ne sont PAS des échecs. */
+export const FINAL_STATUSES: readonly PaymentStatus[] = ['APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'FAILED'];
+export const isFinal = (status: PaymentStatus) => FINAL_STATUSES.includes(status);
 
 export interface CreatePaymentRequestInput {
   amount_minor: number;
@@ -7,36 +12,11 @@ export interface CreatePaymentRequestInput {
   merchant_ref: string;
   description: string;
   customer_ref?: string;
-  settlement_rail?: SettlementRail;
+  settlement_rail?: string;
   webhook_url?: string;
   require_digits_match?: boolean;
   expires_in_seconds?: number;
   idempotency_key?: string;
-}
-
-export interface PaymentRequest {
-  id: string;
-  status: PaymentStatus;
-  amount_minor: number;
-  fee_minor?: number;
-  currency: string;
-  merchant_id: string;
-  merchant_name: string;
-  merchant_ref: string;
-  description: string;
-  customer_ref?: string;
-  confirm_digits?: string;
-  auth_method?: 'biometric' | 'pin';
-  reject_reason?: string;
-  settlement_rail?: SettlementRail;
-  settlement_ref?: string;
-  settled_at?: string;
-  payment_url: string;
-  deep_link: string;
-  push_dispatched: boolean;
-  expires_at: string;
-  created_at: string;
-  resolved_at?: string;
 }
 
 export interface PublicPaymentView {
@@ -51,14 +31,15 @@ export interface PublicPaymentView {
   expires_at: string;
 }
 
-export interface LedgerEntry {
-  id: number;
-  payment_request_id: string;
-  account_id: string;
-  direction: 'DEBIT' | 'CREDIT';
-  amount_minor: number;
-  currency: string;
+export interface PaymentRequest extends PublicPaymentView {
+  merchant_id: string;
+  merchant_ref: string;
+  customer_ref?: string;
+  confirm_digits?: string;
+  settlement_rail?: string;
+  payment_url: string;
   created_at: string;
+  resolved_at?: string;
 }
 
 export interface PaymentStats {
@@ -72,18 +53,29 @@ export interface PaymentStats {
   currency: string;
 }
 
-export interface MerchantSummary {
-  id: string;
-  name: string;
-  api_key_prefix: string;
-  default_webhook?: string;
-  is_verified: boolean;
-  created_at: string;
+export interface PaymentLink {
+  code: string;
+  title: string;
+  description: string;
+  amount_minor: number;
+  currency: string;
+  max_uses: number;
+  uses: number;
+  disabled: boolean;
+  expires_at?: string;
+  url: string;
+}
+
+export class BullpayError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+    this.name = 'BullpayError';
+  }
 }
 
 export interface BullpayOptions {
   baseUrl: string;
-  /** À fournir UNIQUEMENT côté serveur (Node/Edge). Ne jamais exposer dans le navigateur ! */
+  /** Côté serveur UNIQUEMENT. Ne jamais exposer dans le navigateur ou le mobile. */
   apiKey?: string;
 }
 
@@ -96,114 +88,81 @@ export class BullpayClient {
     this.apiKey = options.apiKey;
   }
 
-  /** Côté serveur : crée une session de paiement et déclenche le push mobile si customer_ref est connu. */
-  async createPaymentRequest(input: CreatePaymentRequestInput): Promise<PaymentRequest> {
-    if (!this.apiKey) {
-      throw new Error('apiKey est requis pour createPaymentRequest (usage serveur uniquement).');
+  private async call<T>(path: string, init: {method?: string; body?: unknown; key?: boolean; headers?: Record<string, string>} = {}): Promise<T> {
+    const headers: Record<string, string> = {...init.headers};
+    if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (init.key) {
+      if (!this.apiKey) throw new Error('apiKey requis (usage serveur uniquement).');
+      headers['X-API-Key'] = this.apiKey;
     }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-API-Key': this.apiKey,
-    };
-    if (input.idempotency_key) {
-      headers['Idempotency-Key'] = input.idempotency_key;
-    }
-
-    const {idempotency_key: _ignored, ...payload} = input;
-    const res = await fetch(`${this.baseUrl}/v1/payments/requests`, {
-      method: 'POST',
+    const res = await fetch(this.baseUrl + path, {
+      method: init.method ?? 'GET',
       headers,
-      body: JSON.stringify(payload),
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-
-    if (!res.ok) {
-      const errBody = await res.text();
-      throw new Error(`Bullpay API error (${res.status}): ${errBody}`);
-    }
-    return (await res.json()) as PaymentRequest;
+    const data = (await res.json().catch(() => ({}))) as {error?: string; code?: string};
+    if (!res.ok) throw new BullpayError(res.status, data.code ?? 'unknown', data.error ?? `HTTP ${res.status}`);
+    return data as T;
   }
 
-  /** Côté serveur : liste les demandes de paiement du marchand authentifié. */
-  async listPayments(params: {status?: PaymentStatus; q?: string; limit?: number; offset?: number} = {}): Promise<{items: PaymentRequest[]; total: number}> {
-    if (!this.apiKey) {
-      throw new Error('apiKey est requis pour listPayments (usage serveur uniquement).');
-    }
+  createPaymentRequest({idempotency_key, ...input}: CreatePaymentRequestInput): Promise<PaymentRequest> {
+    return this.call('/v1/payments/requests', {
+      method: 'POST', body: input, key: true,
+      headers: idempotency_key ? {'Idempotency-Key': idempotency_key} : {},
+    });
+  }
+
+  listPayments(params: {status?: PaymentStatus; q?: string; limit?: number; offset?: number} = {}): Promise<{items: PaymentRequest[]; total: number}> {
     const qs = new URLSearchParams();
-    if (params.status) qs.set('status', params.status);
-    if (params.q) qs.set('q', params.q);
-    if (params.limit) qs.set('limit', String(params.limit));
-    if (params.offset) qs.set('offset', String(params.offset));
-    const res = await fetch(`${this.baseUrl}/v1/payments/requests?${qs.toString()}`, {
-      headers: {'X-API-Key': this.apiKey},
-    });
-    if (!res.ok) {
-      throw new Error(`Bullpay list failed (${res.status})`);
-    }
-    return (await res.json()) as {items: PaymentRequest[]; total: number};
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
+    return this.call(`/v1/payments/requests?${qs.toString()}`, {key: true});
   }
 
-  /** Côté serveur : récupère les KPIs agrégés du marchand. */
-  async getStats(): Promise<PaymentStats> {
-    if (!this.apiKey) {
-      throw new Error('apiKey est requis pour getStats (usage serveur uniquement).');
-    }
-    const res = await fetch(`${this.baseUrl}/v1/payments/stats`, {
-      headers: {'X-API-Key': this.apiKey},
-    });
-    if (!res.ok) {
-      throw new Error(`Bullpay stats failed (${res.status})`);
-    }
-    return (await res.json()) as PaymentStats;
+  cancelPayment(id: string): Promise<PaymentRequest> {
+    return this.call(`/v1/payments/requests/${encodeURIComponent(id)}/cancel`, {method: 'POST', key: true});
   }
 
-  /** Public (web ou mobile) : récupère l'état d'une session de paiement. */
-  async getPublicPayment(id: string): Promise<PublicPaymentView> {
-    const res = await fetch(`${this.baseUrl}/v1/payments/requests/${encodeURIComponent(id)}`);
-    if (!res.ok) {
-      throw new Error(`Bullpay lookup failed (${res.status})`);
-    }
-    return (await res.json()) as PublicPaymentView;
+  getStats(): Promise<PaymentStats> {
+    return this.call('/v1/payments/stats', {key: true});
   }
 
-  /** Mobile : récupère le fil d'activité public d'un utilisateur. */
-  async getCustomerActivity(customerRef: string, limit = 50): Promise<{items: PublicPaymentView[]; total: number}> {
-    const res = await fetch(`${this.baseUrl}/v1/customers/${encodeURIComponent(customerRef)}/activity?limit=${limit}`);
-    if (!res.ok) {
-      throw new Error(`Bullpay activity failed (${res.status})`);
-    }
-    return (await res.json()) as {items: PublicPaymentView[]; total: number};
+  createLink(input: {title: string; description?: string; amount_minor: number; currency: string; max_uses?: number; expires_at?: string}): Promise<PaymentLink> {
+    return this.call('/v1/links', {method: 'POST', body: input, key: true});
   }
 
-  /**
-   * Utilitaire navigateur : surveille la validation du paiement jusqu'à résolution ou expiration.
-   */
-  async waitForResolution(
-    id: string,
-    opts: {intervalMs?: number; timeoutMs?: number; signal?: AbortSignal} = {},
-  ): Promise<PublicPaymentView> {
-    const intervalMs = opts.intervalMs ?? 2000;
+  getPublicPayment(id: string): Promise<PublicPaymentView> {
+    return this.call(`/v1/payments/requests/${encodeURIComponent(id)}`);
+  }
+
+  /** Surveille un paiement jusqu'à un statut final. Le webhook reste la preuve côté serveur. */
+  async waitForResolution(id: string, opts: {intervalMs?: number; timeoutMs?: number; signal?: AbortSignal} = {}): Promise<PublicPaymentView> {
     const deadline = Date.now() + (opts.timeoutMs ?? 5 * 60 * 1000);
-
     while (Date.now() < deadline) {
-      if (opts.signal?.aborted) {
-        throw new Error('Polling annulé.');
-      }
+      if (opts.signal?.aborted) throw new Error('Suivi annulé.');
       const view = await this.getPublicPayment(id);
-      if (view.status !== 'PENDING') {
-        return view;
-      }
-      await new Promise(resolve => setTimeout(resolve, intervalMs));
+      if (isFinal(view.status)) return view;
+      await new Promise(resolve => setTimeout(resolve, opts.intervalMs ?? 2000));
     }
-    throw new Error('Délai d’attente dépassé pour la validation du paiement.');
+    throw new Error('Délai dépassé : le résultat n’est pas encore connu.');
   }
 
-  /**
-   * Génère un intent:// Android qui échappe proprement les navigateurs intégrés
-   * de Facebook, Instagram ou TikTok quand l'app Bullpay est installée.
-   */
+  /** Lien intent:// Android, utile dans les navigateurs intégrés aux réseaux sociaux. */
   buildAndroidIntentUrl(paymentId: string, fallbackWebUrl: string, packageName = 'com.bullpay'): string {
-    const encodedFallback = encodeURIComponent(fallbackWebUrl);
-    return `intent://pay/${encodeURIComponent(paymentId)}#Intent;scheme=bullpay;package=${packageName};S.browser_fallback_url=${encodedFallback};end`;
+    return `intent://pay/${encodeURIComponent(paymentId)}#Intent;scheme=bullpay;package=${packageName};S.browser_fallback_url=${encodeURIComponent(fallbackWebUrl)};end`;
   }
+}
+
+/** Vérifie l'en-tête X-Bullpay-Signature (« t=…,v1=… ») sur le corps brut reçu. */
+export async function verifyWebhookSignature(secret: string, rawBody: string, header: string, toleranceSeconds = 300): Promise<boolean> {
+  const parts = Object.fromEntries(header.split(',').map(p => p.split('=') as [string, string]));
+  const t = Number(parts.t);
+  if (!t || !parts.v1 || Math.abs(Date.now() / 1000 - t) > toleranceSeconds) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${rawBody}`)));
+  const expected = Array.from(mac, b => b.toString(16).padStart(2, '0')).join('');
+  if (expected.length !== parts.v1.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ parts.v1.charCodeAt(i);
+  return diff === 0;
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bullpay/api/internal/platform/apperr"
 	"github.com/bullpay/api/internal/platform/httpx"
@@ -114,7 +115,9 @@ func (s *Service) Routes(mux *http.ServeMux, auth Auth) {
 		})
 	}
 	payer("GET /v1/me/activity", func(_ http.ResponseWriter, r *http.Request, who Payer) (any, error) {
-		all, err := s.List(r.Context(), Filter{Phone: who.Phone, Status: status(r), Query: r.URL.Query().Get("q")})
+		since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since")) // invalid or absent: no limit
+		all, err := s.List(r.Context(), Filter{Phone: who.Phone, Status: status(r), Since: since,
+			Query: r.URL.Query().Get("q"), Rail: r.URL.Query().Get("rail")})
 		views := make([]PublicView, len(all))
 		for i, p := range all {
 			views[i] = p.Public()

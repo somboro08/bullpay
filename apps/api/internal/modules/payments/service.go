@@ -422,8 +422,9 @@ func (s *Service) Sweep(ctx context.Context) error {
 
 // Filter selects payments.
 type Filter struct {
-	MerchantID, Phone, Query string
-	Status                   Status
+	MerchantID, Phone, Query, Rail string
+	Status                         Status
+	Since                          time.Time
 }
 
 // List returns matching payments, newest first.
@@ -455,6 +456,7 @@ func (s *Service) List(ctx context.Context, f Filter) (out []Payment, err error)
 	}
 	out = slices.DeleteFunc(out, func(p Payment) bool {
 		return (f.MerchantID != "" && p.MerchantID != f.MerchantID) || (f.Status != "" && p.Status != f.Status) ||
+			(f.Rail != "" && p.Rail != f.Rail) || p.CreatedAt.Before(f.Since) ||
 			(q != "" && !strings.Contains(strings.ToLower(p.ID+" "+p.MerchantRef+" "+p.MerchantName+" "+p.Description+" "+p.Phone), q))
 	})
 	slices.SortStableFunc(out, func(a, b Payment) int { return b.CreatedAt.Compare(a.CreatedAt) })

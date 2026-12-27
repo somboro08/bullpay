@@ -1,6 +1,7 @@
 package com.bullpay
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.biometric.BiometricManager
@@ -14,124 +15,83 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 /**
- * Assistant biométrique & Android Keystore pour Bullpay :
- *  - Génère une paire de clés ECDSA P-256 stockée dans le matériel sécurisé (TEE / StrongBox si dispo)
- *  - Authentifie l'utilisateur via BiometricPrompt (empreinte / visage / verrou appareil)
- *  - Signe la charge utile "<paymentId>|<digits>|<authMethod>" pour fournir `pin_proof` au backend
+ * Clé ECDSA P-256 dans le matériel sécurisé, utilisable uniquement après une
+ * biométrie forte. Sans signature, il n'y a pas de validation : le repli est le
+ * PIN BullPay, vérifié par le serveur.
  */
 object BiometricAuthHelper {
+    private const val PROVIDER = "AndroidKeyStore"
+    private const val ALIAS = "bullpay_payment_signing_key_v2"
+    private const val STRONG = BiometricManager.Authenticators.BIOMETRIC_STRONG
 
-    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val KEY_ALIAS = "bullpay_payment_signing_key"
+    fun canAuthenticate(activity: FragmentActivity): Boolean =
+        BiometricManager.from(activity).canAuthenticate(STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
-    fun canAuthenticate(activity: FragmentActivity): Boolean {
-        val manager = BiometricManager.from(activity)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
+    fun publicKeyPem(): String {
+        if (!keyStore().containsAlias(ALIAS)) generate()
+        val encoded = Base64.encodeToString(keyStore().getCertificate(ALIAS).publicKey.encoded, Base64.NO_WRAP)
+        return "-----BEGIN PUBLIC KEY-----\n${encoded.chunked(64).joinToString("\n")}\n-----END PUBLIC KEY-----"
     }
 
-    /**
-     * Retourne la clé publique au format PEM (SPKI) à envoyer à POST /v1/devices/register
-     * afin que le backend vérifie la signature cryptographique sur /confirm.
-     */
-    fun getOrCreatePublicKeyPem(): String {
-        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        if (!keyStore.containsAlias(KEY_ALIAS)) {
-            generateSigningKeyPair()
-        }
-        val cert = keyStore.getCertificate(KEY_ALIAS)
-        val encoded = Base64.encodeToString(cert.publicKey.encoded, Base64.NO_WRAP)
-        val lines = encoded.chunked(64).joinToString("\n")
-        return "-----BEGIN PUBLIC KEY-----\n$lines\n-----END PUBLIC KEY-----"
+    private fun generate() {
+        val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER)
+        generator.initialize(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(true)
+                .build()
+        )
+        generator.generateKeyPair()
     }
 
-    fun authenticateAndSign(
+    /** @param onResult signature en base64, ou chaîne vide si l'utilisateur annule. */
+    fun sign(
         activity: FragmentActivity,
         title: String,
-        subtitle: String,
-        payloadToSign: String,
-        onSuccess: (signatureBase64: String, authMethod: String) -> Unit,
-        onFallbackPin: () -> Unit,
-        onError: (String) -> Unit
+        message: String,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit,
     ) {
-        if (!canAuthenticate(activity)) {
-            onFallbackPin()
+        val signature = try {
+            Signature.getInstance("SHA256withECDSA").apply {
+                initSign(keyStore().getKey(ALIAS, null) as PrivateKey)
+            }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            keyStore().deleteEntry(ALIAS)
+            onError("Vos empreintes ont changé. Utilisez votre PIN puis réactivez la biométrie.")
+            return
+        } catch (_: Exception) {
+            onError("Biométrie indisponible. Utilisez votre PIN.")
             return
         }
 
-        val executor = ContextCompat.getMainExecutor(activity)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    try {
-                        val sig = result.cryptoObject?.signature ?: createSignature()
-                        sig.update(payloadToSign.toByteArray(Charsets.UTF_8))
-                        val signed = Base64.encodeToString(sig.sign(), Base64.NO_WRAP)
-                        onSuccess(signed, "biometric")
-                    } catch (e: Exception) {
-                        onError("Erreur de signature matérielle : ${e.message}")
-                    }
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
-                        onFallbackPin()
-                    } else if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.ERROR_CANCELED
-                    ) {
-                        onError(errString.toString())
-                    }
-                }
-
-                override fun onAuthenticationFailed() {
-                    // L'OS laisse l'utilisateur réessayer ; ne pas fermer le modal.
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                try {
+                    val authorized = requireNotNull(result.cryptoObject?.signature)
+                    authorized.update(message.toByteArray(Charsets.UTF_8))
+                    onResult(Base64.encodeToString(authorized.sign(), Base64.NO_WRAP))
+                } catch (_: Exception) {
+                    onError("Signature impossible. Utilisez votre PIN.")
                 }
             }
-        )
 
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                val cancelled = errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                    errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                    errorCode == BiometricPrompt.ERROR_CANCELED
+                if (cancelled) onResult("") else onError(errString.toString())
+            }
+        }
+        val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
-            .setSubtitle(subtitle)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
+            .setNegativeButtonText("Utiliser mon PIN")
+            .setAllowedAuthenticators(STRONG)
             .build()
-
-        try {
-            val sig = createSignature()
-            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(sig))
-        } catch (_: Exception) {
-            // Si la clé a été invalidée (nouvelle empreinte ajoutée), on retombe sur une auth simple.
-            prompt.authenticate(promptInfo)
-        }
-    }
-
-    private fun generateSigningKeyPair() {
-        val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE_PROVIDER)
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-        )
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .setUserAuthenticationRequired(true)
-            .build()
-        kpg.initialize(spec)
-        kpg.generateKeyPair()
-    }
-
-    private fun createSignature(): Signature {
-        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        if (!keyStore.containsAlias(KEY_ALIAS)) {
-            generateSigningKeyPair()
-        }
-        val privateKey = keyStore.getKey(KEY_ALIAS, null) as PrivateKey
-        return Signature.getInstance("SHA256withECDSA").apply {
-            initSign(privateKey)
-        }
+        BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
+            .authenticate(info, BiometricPrompt.CryptoObject(signature))
     }
 }

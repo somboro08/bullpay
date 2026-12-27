@@ -1,591 +1,649 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
-  title: Bullpay API
-  version: 0.1.0
-  description: |
-    Source unique de vérité pour l'orchestrateur de paiement Bullpay et la génération
-    automatique des SDK serveur (TypeScript/Node, PHP, Python, Go, Java, C#).
-servers:
-  - url: https://api.bullpay.example
-    description: Production (à remplacer)
-  - url: http://localhost:8080
-    description: Local dev
-
-security:
-  - MerchantApiKey: []
-
+  title: BullPay API
+  version: "2.0.0"
+  description: >
+    Montants en unités mineures entières. Erreurs : {"error": message, "code": code}.
+    Statuts : PENDING, PROCESSING, UNKNOWN, APPROVED, REJECTED, CANCELLED, EXPIRED, FAILED.
+components:
+  securitySchemes:
+    merchantKey: {type: apiKey, in: header, name: X-API-Key}
+    userToken: {type: http, scheme: bearer}
 paths:
-  /healthz:
-    get:
-      summary: Vérification de santé du service
-      security: []
-      responses:
-        "200":
-          description: Service opérationnel
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: string
-                    example: ok
-
-  /v1/devices/register:
+  /v1/auth/otp/request:
     post:
-      summary: Enregistrer un token push FCM/APNs pour un utilisateur
-      security: []
+      tags: [auth]
+      summary: "Envoyer un code OTP"
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RegisterDeviceRequest"
-      responses:
-        "200":
-          description: Appareil enregistré
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Device"
-
-  /v1/customers/{customer_ref}/activity:
-    get:
-      summary: Fil d'activité des paiements d'un utilisateur mobile
-      security: []
-      parameters:
-        - name: customer_ref
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/PaymentStatus"
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-      responses:
-        "200":
-          description: Liste paginée de vues publiques
-
-  /v1/payments/stats:
-    get:
-      summary: Statistiques agrégées des paiements (KPIs dashboard)
-      responses:
-        "200":
-          description: KPIs et volumes
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaymentStats"
-
-  /v1/payments/requests:
-    get:
-      summary: Lister les demandes de paiement avec filtres
-      parameters:
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/PaymentStatus"
-        - name: q
-          in: query
-          schema:
-            type: string
-        - name: customer_ref
-          in: query
-          schema:
-            type: string
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            default: 0
-      responses:
-        "200":
-          description: Liste paginée de demandes
-    post:
-      summary: Créer une demande de paiement (Push-to-Pay + lien universel)
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          schema:
-            type: string
-          description: Clé unique empêchant la double création de paiement en cas de retry.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreatePaymentRequest"
-      responses:
-        "201":
-          description: Demande créée (et push déclenché si customer_ref est connu)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaymentRequest"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/payments/requests/{id}:
-    get:
-      summary: Consulter le statut d'une demande de paiement
-      security: []
-      parameters:
-        - $ref: "#/components/parameters/PaymentId"
-      responses:
-        "200":
-          description: Détails de la demande (vue publique sécurisée pour modal/web fallback)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PublicPaymentView"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/payments/requests/{id}/details:
-    get:
-      summary: Détail complet d'un paiement et écritures comptables en partie double
-      parameters:
-        - $ref: "#/components/parameters/PaymentId"
-      responses:
-        "200":
-          description: Paiement et écritures ledger associées
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/payments/requests/{id}/confirm:
-    post:
-      summary: Approuver un paiement depuis le modal natif (PIN / Biométrie / chiffres)
-      security: []
-      parameters:
-        - $ref: "#/components/parameters/PaymentId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ConfirmPaymentRequest"
-      responses:
-        "200":
-          description: Paiement approuvé
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaymentRequest"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          description: Signature matérielle invalide ou absente (Android Keystore / iOS Secure Enclave)
-        "409":
-          description: Session déjà traitée ou expirée
-        "502":
-          description: Échec du règlement sur le rail externe (transaction maintenue en PENDING)
-
-  /v1/payments/requests/{id}/reject:
-    post:
-      summary: Refuser une demande de paiement depuis le modal natif
-      security: []
-      parameters:
-        - $ref: "#/components/parameters/PaymentId"
-      requestBody:
-        required: false
         content:
           application/json:
             schema:
               type: object
               properties:
-                reason:
-                  type: string
-                  example: user_cancelled
+                phone: {type: string}
       responses:
-        "200":
-          description: Paiement refusé
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaymentRequest"
-        "409":
-          description: Session déjà traitée ou expirée
-
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/auth/otp/verify:
+    post:
+      tags: [auth]
+      summary: "Vérifier le code et ouvrir une session"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                code: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: "Renouveler les jetons (rotation)"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: "Fermer la session"
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me:
+    get:
+      tags: [profile]
+      summary: "Profil"
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    put:
+      tags: [profile]
+      summary: "Modifier le profil"
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name: {type: string}
+                last_name: {type: string}
+                email: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    delete:
+      tags: [profile]
+      summary: "Supprimer le compte"
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pin: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/pin:
+    put:
+      tags: [security]
+      summary: "Créer ou changer le PIN"
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pin: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/pin/verify:
+    post:
+      tags: [security]
+      summary: "Vérifier le PIN (déverrouillage)"
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pin: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/devices:
+    post:
+      tags: [security]
+      summary: "Enregistrer l'appareil"
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                platform: {type: string}
+                push_token: {type: string}
+                public_key_pem: {type: string}
+                pin: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/sessions:
+    get:
+      tags: [security]
+      summary: "Sessions actives"
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/sessions/{id}:
+    delete:
+      tags: [security]
+      summary: "Révoquer une session"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/activity:
+    get:
+      tags: [payer]
+      summary: "Demandes et historique de l'utilisateur"
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/payments/{id}:
+    get:
+      tags: [payer]
+      summary: "Détail d'une demande reçue"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/payments/{id}/confirm:
+    post:
+      tags: [payer]
+      summary: "Valider (PIN ou signature biométrique)"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                digits: {type: string}
+                pin: {type: string}
+                signature: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/me/payments/{id}/reject:
+    post:
+      tags: [payer]
+      summary: "Refuser"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/requests:
+    post:
+      tags: [payments]
+      summary: "Créer une demande (Idempotency-Key)"
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount_minor: {type: integer}
+                currency: {type: string}
+                merchant_ref: {type: string}
+                description: {type: string}
+                customer_ref: {type: string}
+                settlement_rail: {type: string}
+                webhook_url: {type: string}
+                require_digits_match: {type: boolean}
+                expires_in_seconds: {type: integer}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    get:
+      tags: [payments]
+      summary: "Lister les demandes"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/requests/{id}:
+    get:
+      tags: [payments]
+      summary: "Vue publique d'une demande"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/requests/{id}/details:
+    get:
+      tags: [payments]
+      summary: "Détail et écritures"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/requests/{id}/cancel:
+    post:
+      tags: [payments]
+      summary: "Annuler une demande en attente"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/requests/{id}/simulate:
+    post:
+      tags: [payments]
+      summary: "Simuler (développement seulement)"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/payments/stats:
+    get:
+      tags: [payments]
+      summary: "Indicateurs"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
   /v1/ledger/entries:
     get:
-      summary: Lister les écritures comptables en partie double et vérifier l'équilibre
-      parameters:
-        - name: payment_id
-          in: query
-          schema:
-            type: string
-        - name: account_id
-          in: query
-          schema:
-            type: string
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 100
+      tags: [payments]
+      summary: "Écritures comptables"
+      security: [{merchantKey: []}, {userToken: []}]
       responses:
-        "200":
-          description: Écritures ledger et totaux DEBIT/CREDIT
-
-  /v1/webhooks/deliveries:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/providers:
     get:
-      summary: Historique des tentatives de livraison webhook
-      parameters:
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
+      tags: [providers]
+      summary: "Moyens de paiement et capacités"
       responses:
-        "200":
-          description: Liste des livraisons webhook
-
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/providers/callback/{id}:
+    post:
+      tags: [providers]
+      summary: "Rappel fournisseur (déclenche une vérification)"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    put:
+      tags: [providers]
+      summary: "Rappel fournisseur (déclenche une vérification)"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
   /v1/merchants:
     get:
-      summary: Lister les marchands (admin ou marchand courant)
-      security:
-        - AdminApiKey: []
-        - MerchantApiKey: []
+      tags: [merchants]
+      summary: "Espace marchand"
+      security: [{merchantKey: []}, {userToken: []}]
       responses:
-        "200":
-          description: Liste des marchands (sans secret brut)
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
     post:
-      summary: Créer un marchand et générer ses clés API/webhook (usage admin)
-      security:
-        - AdminApiKey: []
+      tags: [merchants]
+      summary: "Créer un espace marchand"
+      security: [{merchantKey: []}, {userToken: []}]
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateMerchantRequest"
+              type: object
+              properties:
+                name: {type: string}
+                default_webhook: {type: string}
       responses:
-        "201":
-          description: Marchand créé avec clés affichées une seule fois
-
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
   /v1/merchants/{id}/rotate-key:
     post:
-      summary: Régénérer la clé API d'un marchand
-      security:
-        - AdminApiKey: []
-        - MerchantApiKey: []
+      tags: [merchants]
+      summary: "Renouveler la clé API"
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
       responses:
-        "200":
-          description: Nouvelle clé API retournée une seule fois
-
-webhooks:
-  payment.succeeded:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/links:
     post:
-      summary: Webhook signé envoyé au marchand après approbation
-      parameters:
-        - name: X-Bullpay-Signature
-          in: header
-          required: true
-          schema:
-            type: string
-          description: "Format: t=<unix_ts>,v1=<hmac_sha256_hex(ts + '.' + raw_body)>"
+      tags: [links]
+      summary: "Créer un lien"
+      security: [{merchantKey: []}, {userToken: []}]
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/WebhookEvent"
+              type: object
+              properties:
+                title: {type: string}
+                description: {type: string}
+                amount_minor: {type: integer}
+                currency: {type: string}
+                max_uses: {type: integer}
+                expires_at: {type: string}
       responses:
-        "200":
-          description: Accusé de réception marchand
-
-components:
-  securitySchemes:
-    MerchantApiKey:
-      type: apiKey
-      in: header
-      name: X-API-Key
-    AdminApiKey:
-      type: apiKey
-      in: header
-      name: X-Admin-Key
-
-  parameters:
-    PaymentId:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        example: pay_01JXYZ...
-
-  responses:
-    BadRequest:
-      description: Requête invalide
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    Unauthorized:
-      description: Clé API absente ou invalide
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    NotFound:
-      description: Ressource introuvable
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-
-  schemas:
-    PaymentStatus:
-      type: string
-      enum: [PENDING, APPROVED, REJECTED, EXPIRED]
-
-    SettlementRail:
-      type: string
-      enum: [wallet, mtn_momo, moov_money, wave]
-      default: wallet
-
-    CreatePaymentRequest:
-      type: object
-      required: [amount_minor, currency, merchant_ref, description]
-      properties:
-        amount_minor:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Montant en plus petite unité (ex. 5000 pour 5 000 XOF, ou 1999 pour 19.99 EUR).
-          example: 5000
-        currency:
-          type: string
-          minLength: 3
-          maxLength: 3
-          example: XOF
-        merchant_ref:
-          type: string
-          example: order_4291
-        description:
-          type: string
-          example: Commande Boutique Soleil
-        customer_ref:
-          type: string
-          description: Identifiant ou numéro de téléphone de l'utilisateur Bullpay pour déclencher le push instantané.
-          example: "+2290102030405"
-        settlement_rail:
-          $ref: "#/components/schemas/SettlementRail"
-        webhook_url:
-          type: string
-          format: uri
-          example: https://merchant.example/webhooks/bullpay
-        require_digits_match:
-          type: boolean
-          default: false
-          description: Active une vérification à 2 chiffres (façon GitHub number matching) pour les paiements initiés sur un autre appareil.
-        expires_in_seconds:
-          type: integer
-          minimum: 60
-          maximum: 900
-          default: 300
-
-    PaymentRequest:
-      type: object
-      required: [id, status, amount_minor, currency, merchant_name, merchant_ref, description, payment_url, deep_link, expires_at, created_at]
-      properties:
-        id:
-          type: string
-        status:
-          $ref: "#/components/schemas/PaymentStatus"
-        amount_minor:
-          type: integer
-          format: int64
-        fee_minor:
-          type: integer
-          format: int64
-        currency:
-          type: string
-        merchant_id:
-          type: string
-        merchant_name:
-          type: string
-        merchant_ref:
-          type: string
-        description:
-          type: string
-        customer_ref:
-          type: string
-        confirm_digits:
-          type: string
-          description: Code à 2 chiffres affiché au marchand si require_digits_match=true.
-        auth_method:
-          type: string
-          enum: [biometric, pin]
-        reject_reason:
-          type: string
-        settlement_rail:
-          $ref: "#/components/schemas/SettlementRail"
-        settlement_ref:
-          type: string
-          description: Référence retournée par le rail externe (MTN MoMo, Moov Money, Wave ou wallet).
-        settled_at:
-          type: string
-          format: date-time
-        payment_url:
-          type: string
-          format: uri
-        deep_link:
-          type: string
-        push_dispatched:
-          type: boolean
-        expires_at:
-          type: string
-          format: date-time
-        created_at:
-          type: string
-          format: date-time
-        resolved_at:
-          type: string
-          format: date-time
-
-    PublicPaymentView:
-      type: object
-      required: [id, status, amount_minor, currency, merchant_name, description, deep_link, require_digits_match, expires_at]
-      properties:
-        id:
-          type: string
-        status:
-          $ref: "#/components/schemas/PaymentStatus"
-        amount_minor:
-          type: integer
-          format: int64
-        currency:
-          type: string
-        merchant_name:
-          type: string
-        description:
-          type: string
-        deep_link:
-          type: string
-        require_digits_match:
-          type: boolean
-        expires_at:
-          type: string
-          format: date-time
-
-    ConfirmPaymentRequest:
-      type: object
-      properties:
-        digits:
-          type: string
-          description: Code à 2 chiffres saisi par l'utilisateur (si requis).
-        auth_method:
-          type: string
-          enum: [biometric, pin]
-          default: pin
-        pin_proof:
-          type: string
-          description: Signature ECDSA P-256 Base64 (ASN.1) sur "<payment_id>|<digits>|<auth_method>".
-
-    RegisterDeviceRequest:
-      type: object
-      required: [customer_ref, platform, push_token]
-      properties:
-        customer_ref:
-          type: string
-          example: "+2290102030405"
-        platform:
-          type: string
-          enum: [android, ios]
-        push_token:
-          type: string
-        public_key_pem:
-          type: string
-          description: Clé publique ECDSA P-256 au format PEM (SPKI) générée par Android Keystore ou iOS Secure Enclave.
-
-    Device:
-      type: object
-      properties:
-        customer_ref:
-          type: string
-        platform:
-          type: string
-        has_public_key:
-          type: boolean
-        updated_at:
-          type: string
-          format: date-time
-
-    WebhookEvent:
-      type: object
-      required: [event_id, type, created_at, data]
-      properties:
-        event_id:
-          type: string
-        type:
-          type: string
-          enum: [payment.succeeded, payment.rejected, payment.expired]
-        created_at:
-          type: string
-          format: date-time
-        data:
-          $ref: "#/components/schemas/PaymentRequest"
-
-    PaymentStats:
-      type: object
-      properties:
-        total_count:
-          type: integer
-        pending_count:
-          type: integer
-        approved_count:
-          type: integer
-        rejected_count:
-          type: integer
-        expired_count:
-          type: integer
-        approved_volume_minor:
-          type: integer
-          format: int64
-        fees_volume_minor:
-          type: integer
-          format: int64
-        currency:
-          type: string
-
-    CreateMerchantRequest:
-      type: object
-      required: [name]
-      properties:
-        name:
-          type: string
-        default_webhook:
-          type: string
-          format: uri
-        is_verified:
-          type: boolean
-          default: false
-
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    get:
+      tags: [links]
+      summary: "Lister les liens"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/links/{code}/disable:
+    post:
+      tags: [links]
+      summary: "Désactiver un lien"
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/links/{code}:
+    get:
+      tags: [links]
+      summary: "Lien public"
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/links/{code}/pay:
+    post:
+      tags: [links]
+      summary: "Payer via un lien"
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                rail: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/catalogs:
+    post:
+      tags: [catalogs]
+      summary: "Créer un catalogue"
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                description: {type: string}
+                cover_url: {type: string}
+                status: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    get:
+      tags: [catalogs]
+      summary: "Lister les catalogues"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/catalogs/{id}:
+    get:
+      tags: [catalogs]
+      summary: "Catalogue et produits"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    put:
+      tags: [catalogs]
+      summary: "Modifier un catalogue"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                description: {type: string}
+                cover_url: {type: string}
+                status: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/catalogs/{id}/products:
+    post:
+      tags: [catalogs]
+      summary: "Ajouter un produit"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string}
+                description: {type: string}
+                images: {type: array, items: {}}
+                price_minor: {type: integer}
+                currency: {type: string}
+                sale_mode: {type: string}
+                sku: {type: string}
+                stock: {type: integer}
+                variants: {type: array, items: {}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/catalogs/{id}/products/{product}:
+    put:
+      tags: [catalogs]
+      summary: "Modifier un produit"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: product, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string}
+                description: {type: string}
+                images: {type: array, items: {}}
+                price_minor: {type: integer}
+                currency: {type: string}
+                sale_mode: {type: string}
+                sku: {type: string}
+                stock: {type: integer}
+                variants: {type: array, items: {}}
+                active: {type: boolean}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/catalogs/{id}:
+    get:
+      tags: [catalogs]
+      summary: "Catalogue publié"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/orders:
+    post:
+      tags: [orders]
+      summary: "Commander (total calculé par le serveur)"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                catalog_id: {type: string}
+                phone: {type: string}
+                rail: {type: string}
+                items: {type: array, items: {}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/orders/{id}:
+    get:
+      tags: [orders]
+      summary: "Suivre une commande"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/orders:
+    get:
+      tags: [orders]
+      summary: "Commandes reçues"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/schedules:
+    post:
+      tags: [billing]
+      summary: "Créer une facturation périodique"
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer_ref: {type: string}
+                description: {type: string}
+                amount_minor: {type: integer}
+                currency: {type: string}
+                interval: {type: string}
+                start_at: {type: string}
+                end_at: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+    get:
+      tags: [billing]
+      summary: "Lister les échéanciers"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/schedules/{id}/stop:
+    post:
+      tags: [billing]
+      summary: "Arrêter un échéancier"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/webhooks/deliveries:
+    get:
+      tags: [webhooks]
+      summary: "Journal des webhooks"
+      security: [{merchantKey: []}, {userToken: []}]
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /healthz:
+    get:
+      tags: [system]
+      summary: "État du service"
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /.well-known/assetlinks.json:
+    get:
+      tags: [system]
+      summary: "Liens Android vérifiés"
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /.well-known/apple-app-site-association:
+    get:
+      tags: [system]
+      summary: "Liens universels iOS"
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
