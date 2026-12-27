@@ -1,235 +1,114 @@
+// Command server runs the BullPay API.
 package main
 
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/bullpay/api/internal/config"
-	"github.com/bullpay/api/internal/expiry"
-	"github.com/bullpay/api/internal/httpapi"
-	"github.com/bullpay/api/internal/payments"
-	"github.com/bullpay/api/internal/push"
-	"github.com/bullpay/api/internal/ratelimit"
-	"github.com/bullpay/api/internal/settlement"
-	"github.com/bullpay/api/internal/webhooks"
-	"github.com/redis/go-redis/v9"
+	"github.com/bullpay/api/internal/app"
+	"github.com/bullpay/api/internal/modules/identity"
+	"github.com/bullpay/api/internal/modules/notifications"
+	"github.com/bullpay/api/internal/platform/config"
 )
 
 func main() {
-	cfg := config.Load()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if err := run(); err != nil {
+		slog.Error("server stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// 1. Storage: PostgreSQL when DATABASE_URL is set, otherwise in-memory dev store.
-	var repo payments.Repository
-	var pgStore *payments.PostgresStore
-	if cfg.DatabaseURL != "" {
-		s, err := payments.NewPostgresStore(ctx, cfg.DatabaseURL, cfg.PublicWebBaseURL, cfg.DeepLinkScheme)
-		if err != nil {
-			log.Fatalf("postgres init failed: %v", err)
-		}
-		s.SetPlatformFeeBPS(cfg.PlatformFeeBPS)
-		if err := s.Migrate(ctx, cfg.MigrationsDir); err != nil {
-			log.Fatalf("postgres migrate failed: %v", err)
-		}
-		if err := s.EnsureMerchant(ctx, payments.Merchant{
-			ID:            cfg.DevMerchantID,
-			Name:          cfg.DevMerchantName,
-			APIKey:        cfg.DevMerchantKey,
-			WebhookSecret: cfg.DevWebhookSecret,
-			IsVerified:    true,
-		}); err != nil {
-			log.Printf("seed dev merchant warning: %v", err)
-		}
-		pgStore = s
-		repo = s
-		defer pgStore.Close()
-		log.Printf("PostgreSQL store enabled (migrations applied from %s)", cfg.MigrationsDir)
-	} else {
-		mem := payments.NewStore(cfg.PublicWebBaseURL, cfg.DeepLinkScheme)
-		mem.SetPlatformFeeBPS(cfg.PlatformFeeBPS)
-		repo = mem
-		log.Printf("DATABASE_URL not set; using in-memory store")
+	db, err := openStore(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
 	}
+	general, strict, err := limiters(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var sms identity.SMSSender = identity.LogSMS{}
+	if cfg.SMSWebhookURL != "" {
+		sms = identity.WebhookSMS{URL: cfg.SMSWebhookURL, Token: cfg.SMSWebhookToken}
+	}
+	a := app.New(cfg, app.Deps{DB: db, SMS: sms, Push: pushDispatcher(cfg), Limiter: general, Strict: strict})
 
-	// 2. Redis: durable webhook queue, distributed rate-limiter, and expiry scheduler.
-	var redisClient *redis.Client
-	if cfg.RedisURL != "" {
-		opts, err := redis.ParseURL(cfg.RedisURL)
-		if err != nil {
-			log.Fatalf("invalid REDIS_URL: %v", err)
-		}
-		rc := redis.NewClient(opts)
-		if err := rc.Ping(ctx).Err(); err != nil {
-			log.Fatalf("redis ping failed: %v", err)
-		}
-		redisClient = rc
-		defer func() { _ = redisClient.Close() }()
-		log.Printf("Redis enabled for durable webhooks, rate limiting, and expiry tracking")
-	} else {
-		log.Printf("REDIS_URL not set; using in-memory webhook dispatch, rate limit, and expiry sweep")
-	}
-
-	// 3. Webhooks dispatcher (+ Postgres persistence sink if enabled).
-	wd := webhooks.NewDispatcher()
-	if redisClient != nil {
-		wd.WithRedis(redisClient)
-	}
-	if pgStore != nil {
-		wd.OnRecord = func(recCtx context.Context, d payments.WebhookDelivery) {
-			if err := pgStore.SaveWebhookDelivery(recCtx, d); err != nil {
-				log.Printf("[WEBHOOK] persist delivery %s failed: %v", d.ID, err)
-			}
+	if !cfg.Production() {
+		if err := a.Merchants.Seed(ctx, "mrc_demo_01", "Boutique Soleil", cfg.DevMerchantKey, cfg.DevWebhookSecret); err != nil {
+			return err
 		}
 	}
-	wd.StartWorker(ctx)
-
-	// 4. Rate limiter.
-	var limiter ratelimit.Limiter
-	if redisClient != nil {
-		limiter = ratelimit.NewRedisLimiter(redisClient, cfg.RateLimitPerMinute, time.Minute)
-	} else {
-		limiter = ratelimit.NewMemoryLimiter(cfg.RateLimitPerMinute, time.Minute)
-	}
-
-	// 5. Automatic expiry scheduler.
-	sweepInterval := time.Duration(cfg.ExpirySweepSeconds) * time.Second
-	scheduler := expiry.NewScheduler(repo, wd, redisClient, sweepInterval)
-	scheduler.Start(ctx)
-
-	// 6. Push dispatcher router (FCM HTTP v1 via OAuth2 service account or bearer token + APNs HTTP/2).
-	pushDispatcher := buildPushDispatcher(cfg)
-
-	// 7. Settlement rail router (MTN MoMo / Moov Money / Wave HTTP adapters, DryRun fallback in dev).
-	settlementProvider := buildSettlementProvider(cfg)
-
-	handler := httpapi.NewServer(
-		cfg,
-		repo,
-		pushDispatcher,
-		wd,
-		httpapi.WithRateLimiter(limiter),
-		httpapi.WithExpiryScheduler(scheduler),
-		httpapi.WithSettlementProvider(settlementProvider),
-	)
-
-	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
 	go func() {
-		log.Printf("Bullpay API listening on http://localhost:%s", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server error: %v", err)
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.Tick(ctx)
+			}
 		}
 	}()
 
-	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shutdownCtx)
-	log.Printf("Bullpay API stopped cleanly")
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: a.Handler(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+	slog.Info("BullPay API listening", "port", cfg.Port, "env", cfg.Env, "storage", db.Name())
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
-func buildPushDispatcher(cfg config.Config) push.Dispatcher {
-	var android push.Dispatcher
-	var ios push.Dispatcher
-
-	if cfg.FCMServiceAccountJSON != "" || cfg.GoogleCredentialsPath != "" {
-		var ts *push.ServiceAccountTokenSource
-		var err error
-		if cfg.FCMServiceAccountJSON != "" {
-			ts, err = push.NewServiceAccountTokenSource([]byte(cfg.FCMServiceAccountJSON))
-		} else {
-			ts, err = push.NewServiceAccountTokenSourceFromFile(cfg.GoogleCredentialsPath)
+func pushDispatcher(cfg config.Config) notifications.Dispatcher {
+	router := &notifications.RouterDispatcher{Fallback: notifications.LogDispatcher{}}
+	var (
+		tokens *notifications.ServiceAccountTokenSource
+		err    error
+	)
+	switch {
+	case cfg.FCMServiceAccountJSON != "":
+		tokens, err = notifications.NewServiceAccountTokenSource([]byte(cfg.FCMServiceAccountJSON))
+	case cfg.GoogleCredentialsPath != "":
+		tokens, err = notifications.NewServiceAccountTokenSourceFromFile(cfg.GoogleCredentialsPath)
+	}
+	if err != nil {
+		slog.Warn("FCM disabled", "err", err)
+	} else if tokens != nil {
+		project := cfg.FCMProjectID
+		if project == "" {
+			project = tokens.ProjectID()
 		}
+		router.Android = &notifications.FCMDispatcher{ProjectID: project, TokenProvider: tokens.Token}
+	}
+	if cfg.APNSTeamID != "" && cfg.APNSKeyID != "" && cfg.APNSPrivateKeyPEM != "" {
+		apns, err := notifications.NewAPNSDispatcher(cfg.APNSTeamID, cfg.APNSKeyID, cfg.APNSBundleID, cfg.APNSPrivateKeyPEM, cfg.APNSSandbox)
 		if err != nil {
-			log.Printf("FCM service account init warning: %v", err)
+			slog.Warn("APNs disabled", "err", err)
 		} else {
-			projectID := cfg.FCMProjectID
-			if projectID == "" {
-				projectID = ts.ProjectID()
-			}
-			if projectID != "" {
-				android = &push.FCMDispatcher{
-					ProjectID:     projectID,
-					TokenProvider: ts.Token,
-				}
-				log.Printf("FCM HTTP v1 OAuth2 dispatcher enabled for project %s", projectID)
-			}
-		}
-	} else if cfg.FCMProjectID != "" && cfg.FCMBearerToken != "" {
-		android = &push.FCMDispatcher{
-			ProjectID:   cfg.FCMProjectID,
-			BearerToken: cfg.FCMBearerToken,
-		}
-		log.Printf("FCM HTTP v1 bearer dispatcher enabled for project %s", cfg.FCMProjectID)
-	}
-
-	if cfg.APNSTeamID != "" && cfg.APNSKeyID != "" && (cfg.APNSPrivateKeyPEM != "" || cfg.APNSPrivateKeyPath != "") {
-		var apns *push.APNSDispatcher
-		var err error
-		if cfg.APNSPrivateKeyPEM != "" {
-			apns, err = push.NewAPNSDispatcher(cfg.APNSTeamID, cfg.APNSKeyID, cfg.APNSBundleID, cfg.APNSPrivateKeyPEM, cfg.APNSSandbox)
-		} else {
-			apns, err = push.NewAPNSDispatcherFromFile(cfg.APNSTeamID, cfg.APNSKeyID, cfg.APNSBundleID, cfg.APNSPrivateKeyPath, cfg.APNSSandbox)
-		}
-		if err != nil {
-			log.Printf("APNs init warning: %v", err)
-		} else {
-			ios = apns
-			log.Printf("APNs HTTP/2 dispatcher enabled (bundle=%s sandbox=%t)", cfg.APNSBundleID, cfg.APNSSandbox)
+			router.IOS = apns
 		}
 	}
-
-	if android == nil && ios == nil {
-		log.Printf("FCM/APNs credentials not set; using dry-run LogDispatcher")
-		return push.LogDispatcher{}
-	}
-	return &push.RouterDispatcher{
-		Android:  android,
-		IOS:      ios,
-		Fallback: push.LogDispatcher{},
-	}
-}
-
-func buildSettlementProvider(cfg config.Config) settlement.Provider {
-	providers := make(map[settlement.Rail]settlement.Provider)
-	if cfg.MTNMoMoSubscriptionKey != "" && cfg.MTNMoMoBearerToken != "" {
-		providers[settlement.RailMTNMoMo] = &settlement.MTNMoMoProvider{
-			BaseURL:         cfg.MTNMoMoBaseURL,
-			SubscriptionKey: cfg.MTNMoMoSubscriptionKey,
-			BearerToken:     cfg.MTNMoMoBearerToken,
-			Environment:     cfg.MTNMoMoEnvironment,
-		}
-		log.Printf("MTN MoMo settlement rail enabled (env=%s)", cfg.MTNMoMoEnvironment)
-	}
-	if cfg.MoovMoneyBaseURL != "" && cfg.MoovMoneyAPIKey != "" {
-		providers[settlement.RailMoovMoney] = &settlement.MoovMoneyProvider{
-			BaseURL: cfg.MoovMoneyBaseURL,
-			APIKey:  cfg.MoovMoneyAPIKey,
-		}
-		log.Printf("Moov Money settlement rail enabled")
-	}
-	if cfg.WaveAPIKey != "" {
-		providers[settlement.RailWave] = &settlement.WaveProvider{
-			BaseURL: cfg.WaveBaseURL,
-			APIKey:  cfg.WaveAPIKey,
-		}
-		log.Printf("Wave settlement rail enabled")
-	}
-	if len(providers) == 0 {
-		log.Printf("Settlement rail credentials not set; using DryRunProvider")
-	}
-	return &settlement.RouterProvider{
-		Providers: providers,
-		Fallback:  settlement.DryRunProvider{},
-	}
+	return router
 }

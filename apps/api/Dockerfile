@@ -11,9 +11,8 @@ FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -H bullpay
 WORKDIR /app
 COPY --from=builder /out/bullpay-api /app/bullpay-api
-COPY migrations /app/migrations
 USER bullpay
-ENV PORT=8080 MIGRATIONS_DIR=/app/migrations
+ENV PORT=8080 APP_ENV=production
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
