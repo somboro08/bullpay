@@ -87,7 +87,7 @@ jobs:
       - run: pnpm --filter @bullpay/mobile bundle:check
 
   android:
-    name: Android (compilation Kotlin, APK debug)
+    name: Android (compilation Kotlin, APK de test)
     runs-on: ubuntu-latest
     needs: mobile
     steps:
@@ -105,15 +105,17 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - run: pnpm install --frozen-lockfile --filter @bullpay/mobile
+      # Release : le JavaScript est embarqué, l'APK s'ouvre sans serveur Metro.
       - name: Compile
         working-directory: apps/mobile/android
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          chmod +x gradlew generate-keystore.sh
+          ./generate-keystore.sh debug
+          ./gradlew assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: bullpay-debug-apk
-          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          name: bullpay-test-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 7
 
   contract:

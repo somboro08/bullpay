@@ -8,16 +8,16 @@
 - Aperçu des écrans mobiles et web dans un navigateur avec des substituts de React Native, Next.js et des icônes : ce n'est **pas** un test de l'application.
 - Relecture indépendante du code de paiement : 12 défauts signalés ; corrigés sauf les limites listées dans SECURITY_MODEL (abus des pages publiques, quota OTP).
 
+## Vérifié par la CI GitHub (branche `refonte/modulaire`)
+API avec pgx et Redis compilés, tests dont PostgreSQL, démarrage du serveur et image Docker ; SDK et `next build` ; types et bundle mobile ; compilation Android/Kotlin ; contrat OpenAPI.
+
 ## Non vérifié
-- Compilation avec `pgx` et Redis, test PostgreSQL, image Docker.
-- `next build`, types et bundle mobile, compilation Android/Kotlin.
-- Tout essai sur un téléphone, avec Firebase, des SMS ou un vrai fournisseur.
-La CI (`.github/workflows/ci.yml`) couvre les deux premiers points ; elle n'a pas encore tourné.
+Tout essai sur un téléphone, avec Redis en fonctionnement, Firebase, des SMS ou un vrai fournisseur.
 
 ## Bloquants
 1. Aucun fournisseur de paiement vérifié de bout en bout.
 2. Aucune passerelle SMS.
-3. CI jamais exécutée, aucun essai sur appareil.
+3. Aucun essai sur appareil.
 4. Vérification du numéro sur les pages publiques.
 5. Domaine, `BULLPAY_API_URL`, keystore de publication, Firebase.
 6. Conditions d'utilisation, confidentialité, cadre réglementaire.
