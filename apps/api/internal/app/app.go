@@ -238,12 +238,17 @@ func recoverer(next http.Handler) http.Handler {
 	})
 }
 
-// Tick runs one round of background work.
-func (a *App) Tick(ctx context.Context) {
-	for name, job := range map[string]func(context.Context) error{
+// Jobs are the background tasks, each meant to run in its own loop.
+func (a *App) Jobs() map[string]func(context.Context) error {
+	return map[string]func(context.Context) error{
 		"payments": a.Payments.Sweep, "billing": a.Billing.Run,
 		"push": a.Notifications.Flush, "webhooks": a.Webhooks.Flush,
-	} {
+	}
+}
+
+// Tick runs one round of every job.
+func (a *App) Tick(ctx context.Context) {
+	for name, job := range a.Jobs() {
 		if err := job(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("background job failed", "job", name, "err", err)
 		}

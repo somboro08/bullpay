@@ -3,6 +3,7 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -230,16 +231,41 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		return http.StatusOK, c, s.put(r.Context(), catalogs, c.ID, c.MerchantID, c)
 	}
-	saveProduct := func(w http.ResponseWriter, r *http.Request, p Product) (int, any, error) {
-		id, catalogID := p.ID, p.CatalogID
-		if err := httpx.Decode(w, r, &p); err != nil {
+	// saveProduct applies the sent fields to the stored record in one
+	// transaction, so an edit cannot restore stock sold in the meantime.
+	saveProduct := func(w http.ResponseWriter, r *http.Request, fresh Product, create bool) (int, any, error) {
+		var body json.RawMessage
+		if err := httpx.Decode(w, r, &body); err != nil {
 			return 0, nil, err
 		}
-		p.ID, p.CatalogID = id, catalogID
-		if err := s.checkProduct(&p); err != nil {
-			return 0, nil, err
+		var sent map[string]json.RawMessage
+		if json.Unmarshal(body, &sent) != nil {
+			return 0, nil, apperr.Invalid("produit invalide")
 		}
-		return http.StatusOK, p, s.put(r.Context(), products, p.ID, p.CatalogID, p)
+		var p Product
+		err := s.DB.Update(r.Context(), func(tx store.Tx) error {
+			p = fresh
+			if !create {
+				if err := tx.Get(products, fresh.ID, &p); err != nil || p.CatalogID != fresh.CatalogID {
+					return apperr.ErrNotFound
+				}
+			}
+			if _, ok := sent["variants"]; ok {
+				p.Variants = nil
+			}
+			if _, ok := sent["images"]; ok {
+				p.Images = nil
+			}
+			if json.Unmarshal(body, &p) != nil {
+				return apperr.Invalid("produit invalide")
+			}
+			p.ID, p.CatalogID = fresh.ID, fresh.CatalogID
+			if err := s.checkProduct(&p); err != nil {
+				return err
+			}
+			return tx.Put(products, p.ID, p.CatalogID, p)
+		})
+		return http.StatusOK, p, err
 	}
 
 	handle("POST /v1/catalogs", func(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -283,18 +309,14 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return saveProduct(w, r, Product{ID: ids.New("prd"), CatalogID: c.ID, Active: true})
+		return saveProduct(w, r, Product{ID: ids.New("prd"), CatalogID: c.ID, Active: true}, true)
 	})
 	handle("PUT /v1/catalogs/{id}/products/{product}", func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		c, err := s.owned(r, r.PathValue("id"))
 		if err != nil {
 			return 0, nil, err
 		}
-		p, err := store.Load[Product](r.Context(), s.DB, products, r.PathValue("product"))
-		if err != nil || p.CatalogID != c.ID {
-			return 0, nil, apperr.ErrNotFound
-		}
-		return saveProduct(w, r, p)
+		return saveProduct(w, r, Product{ID: r.PathValue("product"), CatalogID: c.ID}, false)
 	})
 	handle("GET /v1/public/catalogs/{id}", func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
 		c, err := s.Get(r.Context(), r.PathValue("id"))

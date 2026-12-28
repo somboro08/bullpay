@@ -75,7 +75,7 @@ export function RequestSheet({id, onClose}: {id: string; onClose: () => void}) {
   };
   const reject = () => act(() => api<Payment>(`/v1/me/payments/${id}/reject`, 'POST', {reason: 'refused_by_user'}));
 
-  if (!payment) {
+  if (!payment || payment.id !== id) {
     return (
       <Sheet onClose={onClose}>
         {error ? <><ErrorText message={error} /><Button label="Réessayer" onPress={() => { setError(''); load(); }} /></> : <Skeleton rows={3} />}

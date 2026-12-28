@@ -48,7 +48,7 @@ jobs:
         run: go build -o /tmp/bullpay-api ./cmd/server
       - name: Start the server and check its health
         run: |
-          DATABASE_URL="postgres://postgres:ci@localhost:5432/postgres?sslmode=disable" /tmp/bullpay-api &
+          APP_ENV=development DATABASE_URL="postgres://postgres:ci@localhost:5432/postgres?sslmode=disable" /tmp/bullpay-api &
           for i in $(seq 1 20); do curl -fs localhost:8080/healthz && exit 0; sleep 1; done
           exit 1
       - name: Docker image

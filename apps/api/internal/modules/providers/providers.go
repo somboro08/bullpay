@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -96,3 +97,6 @@ func (r *Registry) List() []Capabilities {
 	slices.SortFunc(out, func(a, b Capabilities) int { return strings.Compare(a.Rail, b.Rail) })
 	return out
 }
+
+// ErrNotReceived means the provider has no trace of the reference.
+var ErrNotReceived = errors.New("providers: unknown reference")

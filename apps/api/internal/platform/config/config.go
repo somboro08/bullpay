@@ -64,7 +64,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("RATE_LIMIT_PER_MINUTE must be a positive integer")
 	}
 	c := Config{
-		Env: get("APP_ENV", "development"), Port: get("PORT", "8080"),
+		Env: get("APP_ENV", "production"), Port: get("PORT", "8080"),
 		PublicWebURL:   strings.TrimRight(get("PUBLIC_WEB_BASE_URL", "http://localhost:3000"), "/"),
 		DeepLinkScheme: get("DEEP_LINK_SCHEME", "bullpay"),
 		DatabaseURL:    get("DATABASE_URL", ""), RedisURL: get("REDIS_URL", ""),
@@ -98,6 +98,10 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if c.SMSWebhookURL == "" {
 			missing = append(missing, "SMS_WEBHOOK_URL")
+		}
+		momoSandbox := c.MoMoEnvironment == "sandbox" || strings.Contains(c.MoMoBaseURL, "sandbox")
+		if c.MoMoAPIKey != "" && momoSandbox {
+			missing = append(missing, "MTN MoMo production settings (sandbox credentials would fake successes)")
 		}
 		if len(missing) > 0 {
 			return Config{}, errors.New("production requires " + strings.Join(missing, ", "))

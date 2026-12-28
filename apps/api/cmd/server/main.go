@@ -52,18 +52,23 @@ func run() error {
 			return err
 		}
 	}
-	go func() {
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				a.Tick(ctx)
+	// One loop per job: a slow webhook endpoint must not delay expiry or prompts.
+	for name, job := range a.Jobs() {
+		go func() {
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := job(ctx); err != nil && ctx.Err() == nil {
+						slog.Error("background job failed", "job", name, "err", err)
+					}
+				}
 			}
-		}
-	}()
+		}()
+	}
 
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: a.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

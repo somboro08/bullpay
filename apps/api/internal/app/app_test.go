@@ -46,7 +46,12 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	cfg, err := config.Load(func(string) string { return "" })
+	cfg, err := config.Load(func(k string) string {
+		if k == "APP_ENV" {
+			return "development"
+		}
+		return ""
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

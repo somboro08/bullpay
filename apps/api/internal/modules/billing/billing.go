@@ -4,6 +4,7 @@ package billing
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/bullpay/api/internal/platform/httpx"
 	"github.com/bullpay/api/internal/platform/ids"
 	"github.com/bullpay/api/internal/platform/money"
+	"github.com/bullpay/api/internal/platform/phone"
 	"github.com/bullpay/api/internal/platform/store"
 )
 
@@ -66,8 +68,13 @@ func (s *Service) Create(ctx context.Context, merchantID string, in Schedule) (S
 	if err != nil {
 		return in, err
 	}
-	in.Phone = strings.ReplaceAll(in.Phone, " ", "")
-	if len(in.Phone) < 9 || in.Phone[0] != '+' || strings.TrimSpace(in.Description) == "" ||
+	number, err := phone.Normalize(in.Phone)
+	if err != nil {
+		return in, err
+	}
+	in.Phone = number
+	if strings.TrimSpace(in.Description) == "" ||
+		len(in.Description) > 280 ||
 		(in.Interval != "weekly" && in.Interval != "monthly") {
 		return in, apperr.Invalid("numéro, description et intervalle (weekly|monthly) obligatoires")
 	}
@@ -95,9 +102,11 @@ func (s *Service) Run(ctx context.Context) error {
 		if !x.Active || s.Now().Before(x.NextRun) {
 			continue
 		}
+		// One broken schedule must not stop the others.
 		m, err := s.Lookup(ctx, x.MerchantID)
 		if err != nil {
-			return err
+			slog.Warn("schedule skipped", "schedule", x.ID, "err", err)
+			continue
 		}
 		if err := s.DB.Update(ctx, func(tx store.Tx) error {
 			var cur Schedule
@@ -120,7 +129,7 @@ func (s *Service) Run(ctx context.Context) error {
 			cur.NextRun = due(cur.StartAt, cur.Interval, cur.Periods)
 			return tx.Put(schedules, cur.ID, cur.MerchantID, cur)
 		}); err != nil {
-			return err
+			slog.Warn("schedule skipped", "schedule", x.ID, "err", err)
 		}
 	}
 	return nil

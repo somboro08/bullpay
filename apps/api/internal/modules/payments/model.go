@@ -50,6 +50,7 @@ var (
 	ErrExpired     = apperr.New(http.StatusConflict, "expired", "demande expirée")
 	ErrDigits      = apperr.New(http.StatusBadRequest, "digits_mismatch", "les 2 chiffres ne correspondent pas")
 	ErrIdempotency = apperr.New(http.StatusConflict, "idempotency_conflict", "clé d'idempotence réutilisée avec une autre demande")
+	ErrTooMany     = apperr.New(http.StatusTooManyRequests, "too_many_pending", "trop de demandes en attente sur ce numéro")
 	ErrRail        = apperr.New(http.StatusBadRequest, "rail_unavailable", "moyen de paiement indisponible")
 )
 
@@ -79,6 +80,7 @@ type Payment struct {
 	DeepLink      string     `json:"deep_link"`
 	ExpiresAt     time.Time  `json:"expires_at"`
 	CreatedAt     time.Time  `json:"created_at"`
+	SentAt        *time.Time `json:"sent_at,omitempty"` // handed to the provider
 	ResolvedAt    *time.Time `json:"resolved_at,omitempty"`
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/bullpay/api/internal/platform/events"
 	"github.com/bullpay/api/internal/platform/ids"
 	"github.com/bullpay/api/internal/platform/money"
+	"github.com/bullpay/api/internal/platform/phone"
 	"github.com/bullpay/api/internal/platform/store"
 )
 
@@ -27,6 +28,9 @@ const (
 
 	maxDigitTries   = 3
 	providerTimeout = 20 * time.Second
+
+	notReceivedAfter = 10 * time.Minute
+	maxPublicPending = 3 // per phone, for requests anyone can create
 )
 
 // Merchant is what payments needs to know about a beneficiary.
@@ -93,12 +97,23 @@ func (s *Service) CreateTx(tx store.Tx, m Merchant, in NewRequest) (Payment, err
 			return Payment{}, err
 		}
 	}
+	number := ""
+	if strings.TrimSpace(in.Phone) != "" {
+		if number, err = phone.Normalize(in.Phone); err != nil {
+			return Payment{}, err
+		}
+	}
+	if number != "" && (in.Source == "link" || in.Source == "order") {
+		if err := s.checkPublicLimit(tx, number); err != nil {
+			return Payment{}, err
+		}
+	}
 	now := s.now()
 	id := ids.New("pay")
 	p := Payment{
 		ID: id, Status: Pending, AmountMinor: in.AmountMinor, Currency: currency,
 		MerchantID: m.ID, MerchantName: m.Name, MerchantRef: in.MerchantRef, Description: in.Description,
-		Phone: strings.ReplaceAll(in.Phone, " ", ""), RequireDigits: in.RequireDigits, Rail: rail,
+		Phone: number, RequireDigits: in.RequireDigits, Rail: rail,
 		WebhookURL: hook, Source: in.Source, SourceID: in.SourceID,
 		PaymentURL: s.WebURL + "/p/" + id, DeepLink: s.Scheme + "://pay/" + id,
 		ExpiresAt: now.Add(time.Duration(in.ExpiresInSeconds) * time.Second), CreatedAt: now,
@@ -121,6 +136,35 @@ func (s *Service) CreateTx(tx store.Tx, m Merchant, in NewRequest) (Payment, err
 		}
 	}
 	return p, s.Bus.Publish(tx, "payment.created", p)
+}
+
+// checkPublicLimit stops anonymous pages from flooding one phone with requests.
+func (s *Service) checkPublicLimit(tx store.Tx, number string) error {
+	refs, err := store.All[string](tx, byPhone, number)
+	if err != nil {
+		return err
+	}
+	count, now := 0, s.now()
+	for _, id := range refs {
+		p, err := load(tx, id)
+		if err != nil {
+			return err
+		}
+		if p.Status == Pending && now.Before(p.ExpiresAt) && (p.Source == "link" || p.Source == "order") {
+			count++
+		}
+	}
+	if count >= maxPublicPending {
+		return ErrTooMany
+	}
+	return nil
+}
+
+// PendingFor returns the payment if it is still waiting for this phone.
+func (s *Service) PendingFor(tx store.Tx, id, number string) (Payment, bool, error) {
+	p, err := load(tx, id)
+	ok := err == nil && p.Phone == number && p.Status == Pending && s.now().Before(p.ExpiresAt)
+	return p, ok, err
 }
 
 // Create is CreateTx with idempotency. replayed is true for a repeated request.
@@ -164,6 +208,9 @@ func (s *Service) move(tx store.Tx, p *Payment, to Status) error {
 	}
 	p.Status = to
 	now := s.now()
+	if to == Processing {
+		p.SentAt = &now
+	}
 	if to.Final() {
 		p.ResolvedAt = &now
 		if err := tx.Delete(open, p.ID); err != nil {
@@ -362,6 +409,11 @@ func (s *Service) Reconcile(ctx context.Context, id string) (Payment, error) {
 		return p, ErrRail
 	}
 	res, err := provider.Status(ctx, request(p))
+	// A request the provider never received cannot succeed later. The grace
+	// period covers one still on its way.
+	if errors.Is(err, providers.ErrNotReceived) && p.SentAt != nil && s.now().Sub(*p.SentAt) >= notReceivedAfter {
+		res, err = providers.Result{State: providers.Failed, Reason: "not_received"}, nil
+	}
 	if err != nil {
 		return p, err
 	}

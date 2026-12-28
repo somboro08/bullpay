@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/bullpay/api/internal/modules/catalog"
@@ -16,6 +15,7 @@ import (
 	"github.com/bullpay/api/internal/platform/httpx"
 	"github.com/bullpay/api/internal/platform/ids"
 	"github.com/bullpay/api/internal/platform/money"
+	"github.com/bullpay/api/internal/platform/phone"
 	"github.com/bullpay/api/internal/platform/store"
 )
 
@@ -59,14 +59,14 @@ type Service struct {
 }
 
 // Place reserves stock and creates the order and its payment atomically.
-func (s *Service) Place(ctx context.Context, catalogID, phone, rail string, items []Item) (Order, payments.Payment, error) {
+func (s *Service) Place(ctx context.Context, catalogID, rawPhone, rail string, items []Item) (Order, payments.Payment, error) {
 	var (
 		o Order
 		p payments.Payment
 	)
-	phone = strings.ReplaceAll(phone, " ", "")
-	if len(phone) < 9 || len(phone) > 16 || phone[0] != '+' || strings.Trim(phone[1:], "0123456789") != "" {
-		return o, p, apperr.Invalid("numéro invalide, format attendu : +2290102030405")
+	number, err := phone.Normalize(rawPhone)
+	if err != nil {
+		return o, p, err
 	}
 	if len(items) == 0 || len(items) > 50 {
 		return o, p, apperr.Invalid("panier vide ou trop grand")
@@ -80,7 +80,7 @@ func (s *Service) Place(ctx context.Context, catalogID, phone, rail string, item
 		return o, p, err
 	}
 	err = s.DB.Update(ctx, func(tx store.Tx) error {
-		o = Order{ID: ids.New("ord"), CatalogID: c.ID, MerchantID: m.ID, Phone: phone,
+		o = Order{ID: ids.New("ord"), CatalogID: c.ID, MerchantID: m.ID, Phone: number,
 			Status: AwaitingPayment, CreatedAt: time.Now().UTC()}
 		for _, it := range items {
 			line, err := s.Catalog.Reserve(tx, c.ID, it.ProductID, it.VariantID, it.Quantity)
@@ -99,7 +99,7 @@ func (s *Service) Place(ctx context.Context, catalogID, phone, rail string, item
 		}
 		p, err = s.Payments.CreateTx(tx, m, payments.NewRequest{AmountMinor: o.TotalMinor, Currency: o.Currency,
 			MerchantRef: o.ID, Description: "Commande " + c.Name + " (" + strconv.Itoa(len(o.Lines)) + " article(s))",
-			Phone: phone, Rail: rail, ExpiresInSeconds: 900, Source: "order", SourceID: o.ID})
+			Phone: number, Rail: rail, ExpiresInSeconds: 900, Source: "order", SourceID: o.ID})
 		if err != nil {
 			return err
 		}

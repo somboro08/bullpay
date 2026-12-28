@@ -15,12 +15,13 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/bullpay/api/internal/platform/apperr"
 	"github.com/bullpay/api/internal/platform/ids"
+	"github.com/bullpay/api/internal/platform/phone"
 	"github.com/bullpay/api/internal/platform/store"
 )
 
@@ -39,18 +40,19 @@ const (
 	accessTTL      = 15 * time.Minute
 	refreshTTL     = 60 * 24 * time.Hour
 	freshOTPWindow = 10 * time.Minute
+
+	usedRefreshKept = 200 // two days of rotations every 15 minutes
 )
 
 // Errors returned by the module.
 var (
-	ErrOTP      = apperr.New(http.StatusUnauthorized, "otp_invalid", "code incorrect ou expiré")
-	ErrOTPRate  = apperr.New(http.StatusTooManyRequests, "otp_rate", "patientez avant de demander un nouveau code")
-	ErrPIN      = apperr.New(http.StatusUnauthorized, "pin_invalid", "PIN incorrect")
-	ErrLocked   = apperr.New(http.StatusLocked, "pin_locked", "trop d'essais, réessayez dans 15 minutes")
-	ErrNoPIN    = apperr.New(http.StatusConflict, "pin_missing", "créez d'abord votre PIN BullPay")
-	ErrNeedOTP  = apperr.New(http.StatusForbidden, "otp_required", "vérifiez à nouveau votre numéro pour changer le PIN")
-	ErrProof    = apperr.New(http.StatusUnauthorized, "proof_required", "PIN ou signature biométrique requis")
-	phoneFormat = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	ErrOTP     = apperr.New(http.StatusUnauthorized, "otp_invalid", "code incorrect ou expiré")
+	ErrOTPRate = apperr.New(http.StatusTooManyRequests, "otp_rate", "patientez avant de demander un nouveau code")
+	ErrPIN     = apperr.New(http.StatusUnauthorized, "pin_invalid", "PIN incorrect")
+	ErrLocked  = apperr.New(http.StatusLocked, "pin_locked", "trop d'essais, réessayez dans 15 minutes")
+	ErrNoPIN   = apperr.New(http.StatusConflict, "pin_missing", "créez d'abord votre PIN BullPay")
+	ErrNeedOTP = apperr.New(http.StatusForbidden, "otp_required", "vérifiez à nouveau votre numéro pour changer le PIN")
+	ErrProof   = apperr.New(http.StatusUnauthorized, "proof_required", "PIN ou signature biométrique requis")
 )
 
 // User is the stored account.
@@ -85,8 +87,9 @@ type otp struct {
 
 // Session is one signed-in installation. Only token hashes are stored.
 type Session struct {
-	ID, UserID, AccessHash, RefreshHash, PreviousRefreshHash string
-	AccessExpires, RefreshExpires, OTPAt, CreatedAt          time.Time
+	ID, UserID, AccessHash, RefreshHash             string
+	AccessExpires, RefreshExpires, OTPAt, CreatedAt time.Time
+	UsedRefresh                                     []string
 }
 
 // Device is a registered phone, with an optional hardware public key.
@@ -122,15 +125,6 @@ func NewService(db store.DB, sms SMSSender, secret string) *Service {
 	return &Service{DB: db, SMS: sms, Secret: secret, Now: time.Now, PINIterations: 600_000}
 }
 
-// NormalizePhone validates an E.164 number.
-func NormalizePhone(raw string) (string, error) {
-	p := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(raw))
-	if !phoneFormat.MatchString(p) {
-		return "", apperr.Invalid("numéro invalide, format attendu : +2290102030405")
-	}
-	return p, nil
-}
-
 func (s *Service) mac(parts ...string) string {
 	m := hmac.New(sha256.New, []byte(s.Secret))
 	m.Write([]byte(strings.Join(parts, "|")))
@@ -139,14 +133,14 @@ func (s *Service) mac(parts ...string) string {
 
 // RequestOTP sends a code. The answer is the same whether or not the account exists.
 func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (devCode string, err error) {
-	phone, err := NormalizePhone(rawPhone)
+	number, err := phone.Normalize(rawPhone)
 	if err != nil {
 		return "", err
 	}
 	code, now := ids.Digits(6), s.Now()
 	err = s.DB.Update(ctx, func(tx store.Tx) error {
 		var o otp
-		if err := tx.Get(otps, phone, &o); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := tx.Get(otps, number, &o); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		if now.Sub(o.WindowStart) >= time.Hour {
@@ -155,14 +149,14 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (devCode stri
 		if now.Sub(o.SentAt) < otpCooldown || o.SentInWindow >= otpPerHour {
 			return ErrOTPRate
 		}
-		o.CodeHash, o.ExpiresAt, o.SentAt, o.Tries = s.mac("otp", phone, code), now.Add(otpTTL), now, 0
+		o.CodeHash, o.ExpiresAt, o.SentAt, o.Tries = s.mac("otp", number, code), now.Add(otpTTL), now, 0
 		o.SentInWindow++
-		return tx.Put(otps, phone, "", o)
+		return tx.Put(otps, number, "", o)
 	})
 	if err != nil {
 		return "", err
 	}
-	if err := s.SMS.Send(ctx, phone, "BullPay : votre code est "+code); err != nil {
+	if err := s.SMS.Send(ctx, number, "BullPay : votre code est "+code); err != nil {
 		return "", apperr.New(http.StatusBadGateway, "sms_failed", "envoi du SMS impossible")
 	}
 	if s.ExposeOTP {
@@ -173,7 +167,7 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (devCode stri
 
 // VerifyOTP signs the user in, creating the account on first use.
 func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens, Profile, error) {
-	phone, err := NormalizePhone(rawPhone)
+	number, err := phone.Normalize(rawPhone)
 	if err != nil {
 		return Tokens{}, Profile{}, err
 	}
@@ -186,7 +180,7 @@ func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens,
 	// The transaction commits on a wrong code so the attempt counter is kept.
 	err = s.DB.Update(ctx, func(tx store.Tx) error {
 		var o otp
-		if err := tx.Get(otps, phone, &o); err != nil {
+		if err := tx.Get(otps, number, &o); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return nil
 			}
@@ -195,19 +189,19 @@ func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens,
 		if o.CodeHash == "" || !now.Before(o.ExpiresAt) || o.Tries >= maxTries {
 			return nil
 		}
-		if subtle.ConstantTimeCompare([]byte(o.CodeHash), []byte(s.mac("otp", phone, code))) != 1 {
+		if subtle.ConstantTimeCompare([]byte(o.CodeHash), []byte(s.mac("otp", number, code))) != 1 {
 			o.Tries++
-			return tx.Put(otps, phone, "", o)
+			return tx.Put(otps, number, "", o)
 		}
 		ok, o.CodeHash = true, ""
-		if err := tx.Put(otps, phone, "", o); err != nil {
+		if err := tx.Put(otps, number, "", o); err != nil {
 			return err
 		}
 		var id string
-		switch err := tx.Get(phones, phone, &id); {
+		switch err := tx.Get(phones, number, &id); {
 		case errors.Is(err, store.ErrNotFound):
-			u = User{ID: ids.New("usr"), Phone: phone, CreatedAt: now}
-			if err := tx.Put(phones, phone, "", u.ID); err != nil {
+			u = User{ID: ids.New("usr"), Phone: number, CreatedAt: now}
+			if err := tx.Put(phones, number, "", u.ID); err != nil {
 				return err
 			}
 			if err := tx.Put(users, u.ID, "", u); err != nil {
@@ -237,7 +231,12 @@ func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens,
 func (s *Service) issue(sess *Session) Tokens {
 	now := s.Now()
 	access, refresh := sess.ID+"."+ids.Hex(32), sess.ID+"."+ids.Hex(32)
-	sess.PreviousRefreshHash = sess.RefreshHash
+	if sess.RefreshHash != "" {
+		sess.UsedRefresh = append(sess.UsedRefresh, sess.RefreshHash)
+		if len(sess.UsedRefresh) > usedRefreshKept {
+			sess.UsedRefresh = sess.UsedRefresh[len(sess.UsedRefresh)-usedRefreshKept:]
+		}
+	}
 	sess.AccessHash, sess.RefreshHash = ids.Hash(access), ids.Hash(refresh)
 	sess.AccessExpires, sess.RefreshExpires = now.Add(accessTTL), now.Add(refreshTTL)
 	return Tokens{AccessToken: access, RefreshToken: refresh, ExpiresAt: sess.AccessExpires}
@@ -256,7 +255,7 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 			return err
 		}
 		hash := ids.Hash(token)
-		if hash == sess.PreviousRefreshHash {
+		if slices.Contains(sess.UsedRefresh, hash) {
 			return s.revoke(tx, sess)
 		}
 		if hash != sess.RefreshHash || !s.Now().Before(sess.RefreshExpires) {
@@ -409,25 +408,36 @@ func (s *Service) SetPIN(ctx context.Context, sess Session, pin string) error {
 	})
 }
 
-// VerifyPIN checks the PIN and locks it after repeated failures.
+// VerifyPIN checks the PIN and locks it after repeated failures. The slow hash
+// runs outside the write transaction so that it cannot stall other requests.
 func (s *Service) VerifyPIN(ctx context.Context, userID, pin string) error {
+	seen, err := store.Load[User](ctx, s.DB, users, userID)
+	if err != nil {
+		return err
+	}
+	if seen.PINHash == "" {
+		return ErrNoPIN
+	}
+	if s.Now().Before(seen.PINLockedUntil) {
+		return ErrLocked
+	}
+	hash, err := s.pinHash(seen.ID, seen.PINSalt, pin)
+	if err != nil {
+		return err
+	}
 	var result error
-	err := s.DB.Update(ctx, func(tx store.Tx) error {
+	err = s.DB.Update(ctx, func(tx store.Tx) error {
 		var u User
 		if err := tx.Get(users, userID, &u); err != nil {
 			return err
 		}
 		switch {
-		case u.PINHash == "":
-			result = ErrNoPIN
-			return nil
-		case s.Now().Before(u.PINLockedUntil):
+		case s.Now().Before(u.PINLockedUntil): // locked by a concurrent attempt
 			result = ErrLocked
 			return nil
-		}
-		hash, err := s.pinHash(u.ID, u.PINSalt, pin)
-		if err != nil {
-			return err
+		case u.PINSalt != seen.PINSalt: // changed meanwhile
+			result = ErrPIN
+			return nil
 		}
 		if subtle.ConstantTimeCompare([]byte(hash), []byte(u.PINHash)) == 1 {
 			u.PINFailures = 0

@@ -93,7 +93,7 @@ function refresh(): Promise<boolean> {
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res = await send(path, method, body);
-  if (res.status === 401 && tokens && !path.startsWith('/v1/auth/')) {
+  if (res.status === 401 && tokens && (!path.startsWith('/v1/auth/') || path === '/v1/auth/logout')) {
     const code = ((await res.clone().json().catch(() => ({}))) as {code?: string}).code;
     if (code === 'unauthorized' && (await refresh())) {
       res = await send(path, method, body);

@@ -134,6 +134,9 @@ func (m *MoMo) Status(ctx context.Context, r CollectRequest) (Result, error) {
 		Status string `json:"status"`
 	}
 	code, err := m.call(ctx, http.MethodGet, "/collection/v1_0/requesttopay/"+r.Reference, nil, h, &out)
+	if err == nil && code == http.StatusNotFound {
+		return Result{}, ErrNotReceived
+	}
 	if err != nil || code != http.StatusOK {
 		return Result{}, fmt.Errorf("momo status: %d: %v", code, err)
 	}

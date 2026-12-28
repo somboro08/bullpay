@@ -148,7 +148,7 @@ function Root() {
     <SafeAreaView style={{flex: 1, backgroundColor: c.bg}}>
       <StatusBar barStyle={c.dark ? 'light-content' : 'dark-content'} backgroundColor={c.bg} />
       {screen()}
-      {phase === 'ready' && request ? <RequestSheet id={request} onClose={() => setRequest(undefined)} /> : null}
+      {phase === 'ready' && request ? <RequestSheet key={request} id={request} onClose={() => setRequest(undefined)} /> : null}
     </SafeAreaView>
   );
 }

@@ -14,10 +14,15 @@ import (
 	"github.com/bullpay/api/internal/platform/httpx"
 	"github.com/bullpay/api/internal/platform/ids"
 	"github.com/bullpay/api/internal/platform/money"
+	"github.com/bullpay/api/internal/platform/phone"
 	"github.com/bullpay/api/internal/platform/store"
 )
 
-const links = "payment_links"
+const (
+	links       = "payment_links"
+	holdSeconds = 300 // an unpaid attempt holds a use for this long
+	maxTracked  = 100
+)
 
 // Errors returned by the module.
 var (
@@ -117,6 +122,12 @@ func (s *Service) Pay(ctx context.Context, code, phone, rail string) (payments.P
 		if !s.open(l) {
 			return ErrUnavailable
 		}
+		for _, id := range l.ActiveIDs {
+			if existing, ok, err := s.Payments.PendingFor(tx, id, phone); err != nil || ok {
+				p = existing
+				return err
+			}
+		}
 		// A limited link never has more payments in flight than uses left.
 		if l.MaxUses > 0 && l.Uses+len(l.ActiveIDs) >= l.MaxUses {
 			return ErrBusy
@@ -127,11 +138,11 @@ func (s *Service) Pay(ctx context.Context, code, phone, rail string) (payments.P
 		}
 		p, err = s.Payments.CreateTx(tx, m, payments.NewRequest{AmountMinor: l.AmountMinor, Currency: l.Currency,
 			MerchantRef: "link_" + l.Code[:8], Description: desc, Phone: phone, Rail: rail,
-			ExpiresInSeconds: 900, Source: "link", SourceID: l.Code})
+			ExpiresInSeconds: holdSeconds, Source: "link", SourceID: l.Code})
 		if err != nil {
 			return err
 		}
-		if l.MaxUses > 0 {
+		if len(l.ActiveIDs) < maxTracked {
 			l.ActiveIDs = append(l.ActiveIDs, p.ID)
 		}
 		return tx.Put(links, l.Code, l.MerchantID, l)
@@ -217,11 +228,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		if err := httpx.Decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
-		phone, err := normalize(in.Phone)
+		number, err := phone.Normalize(in.Phone)
 		if err != nil {
 			return 0, nil, err
 		}
-		p, err := s.Pay(r.Context(), r.PathValue("code"), phone, in.Rail)
+		p, err := s.Pay(r.Context(), r.PathValue("code"), number, in.Rail)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -231,12 +242,4 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		return http.StatusCreated, p.Public(), nil
 	})
-}
-
-func normalize(raw string) (string, error) {
-	p := strings.ReplaceAll(raw, " ", "")
-	if len(p) < 9 || len(p) > 16 || p[0] != '+' || strings.Trim(p[1:], "0123456789") != "" {
-		return "", apperr.Invalid("numéro invalide, format attendu : +2290102030405")
-	}
-	return p, nil
 }

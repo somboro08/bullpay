@@ -3,7 +3,7 @@ package config
 import "testing"
 
 func TestProductionRefusesUnsafeSettings(t *testing.T) {
-	env := map[string]string{"APP_ENV": "production"}
+	env := map[string]string{} // no APP_ENV means production
 	get := func(k string) string { return env[k] }
 	if _, err := Load(get); err == nil {
 		t.Fatal("production started without secrets")
