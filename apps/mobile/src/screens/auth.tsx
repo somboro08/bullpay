@@ -54,8 +54,8 @@ export function SignIn() {
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('+229');
   const [email, setEmail] = useState('');
-  const [channels, setChannels] = useState({sms: true, email: false});
-  const [channel, setChannel] = useState<'email' | 'sms'>('sms');
+  const [channels, setChannels] = useState({sms: true, email: true});
+  const [channel, setChannel] = useState<'email' | 'sms'>('email');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
   const [wait, setWait] = useState(0);
@@ -66,10 +66,18 @@ export function SignIn() {
 
   // Le serveur dit quels envois sont configurés.
   useEffect(() => {
-    api<{sms: boolean; email: boolean}>('/v1/auth/channels').then(found => {
-      setChannels(found);
-      setChannel(found.email ? 'email' : 'sms');
-    }, () => {});
+    // Attend la fin de la saisie de l'adresse avant d'interroger ce serveur.
+    const t = setTimeout(async () => {
+      if (server !== null) {
+        if (!/^https?:\/\/[^/]+\.[^/]+/.test(server.trim())) return;
+        await setBaseUrl(server);
+      }
+      api<{sms: boolean; email: boolean}>('/v1/auth/channels').then(found => {
+        setChannels(found);
+        setChannel(found.email ? 'email' : 'sms');
+      }, () => {});
+    }, server === null ? 0 : 800);
+    return () => clearTimeout(t);
   }, [server]);
   useEffect(() => {
     native.secureGet('reset_pin').then(v => setResetPin(v === '1'));

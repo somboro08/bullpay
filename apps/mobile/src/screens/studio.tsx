@@ -97,6 +97,7 @@ export function StudioTab({focused}: {focused: boolean}) {
               </Appear>
             ))}
         </View>
+        {merchant.data ? <WebKey /> : null}
       </Screen>
     </View>
   );
@@ -227,6 +228,34 @@ export function CatalogDetail({id}: {id: string}) {
         </View>
       ) : null}
     </Screen>
+  );
+}
+
+/** La clé n'est montrée qu'une fois : en créer une nouvelle annule l'ancienne. */
+function WebKey() {
+  const [key, setKey] = useState('');
+  const [copied, setCopied] = useState(false);
+  const {busy, error, run} = useSubmit();
+  const create = () => run(async () => {
+    const id = (await api<{items: {id: string}[]}>('/v1/merchants')).items[0].id;
+    setKey((await api<{api_key: string}>(`/v1/merchants/${id}/rotate-key`, 'POST', {})).api_key);
+    setCopied(false);
+  });
+  const ask = () => Alert.alert('Créer une clé ?', 'Une clé précédente cessera de fonctionner. Ne la partagez avec personne.', [
+    {text: 'Annuler', style: 'cancel'},
+    {text: 'Créer', onPress: create},
+  ]);
+  return (
+    <View style={{padding: space.md, gap: space.sm}}>
+      {key ? (
+        <Card>
+          <Txt kind="small">{key}</Txt>
+          <Button label={copied ? 'Copiée' : 'Copier la clé'} icon={Copy} onPress={() => native.copy(key).then(() => setCopied(true))} />
+        </Card>
+      ) : null}
+      <Button label="Clé pour le site web" tone="plain" busy={busy} onPress={ask} />
+      <ErrorText message={error} />
+    </View>
   );
 }
 

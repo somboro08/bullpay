@@ -64,6 +64,7 @@ export default function Dashboard() {
         <form className="card stack" onSubmit={e => { e.preventDefault(); save(draft.trim()); }}>
           <Brand />
           <h1>Espace marchand</h1>
+          <p className="muted">Réservé aux vendeurs. Votre clé se crée dans l’application BullPay : Studio, puis « Clé pour le site web ». Les acheteurs n’ont besoin d’aucune clé.</p>
           <label className="field">
             Clé API
             <input type="password" autoComplete="off" value={draft} onChange={e => setDraft(e.target.value)} />

@@ -21,7 +21,7 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm --filter @bullpay/web build
 
 FROM node:22-alpine AS runner
-RUN corepack enable && addgroup -S nextjs && adduser -S nextjs -G nextjs
+RUN addgroup -S nextjs && adduser -S nextjs -G nextjs
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
 COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
@@ -29,4 +29,6 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/web ./apps/web
 USER nextjs
 EXPOSE 3000
-CMD ["pnpm", "--filter", "@bullpay/web", "start"]
+# next est lancé directement : pnpm tenterait une réinstallation au démarrage.
+WORKDIR /app/apps/web
+CMD ["node_modules/.bin/next", "start"]

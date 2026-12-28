@@ -107,7 +107,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @bullpay/mobile
       - name: Adresse de l'API de test (variable de dépôt BULLPAY_API_URL)
         env:
-          API_URL: ${{ vars.BULLPAY_API_URL }}
+          API_URL: ${{ vars.BULLPAY_API_URL || 'https://bullpayapi.onrender.com' }}
         run: |
           if [ -n "$API_URL" ]; then
             node -e 'require("fs").writeFileSync("apps/mobile/src/config.ts", "export const API_URL = " + JSON.stringify(process.env.API_URL) + ";\n")'

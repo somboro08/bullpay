@@ -60,7 +60,7 @@ export async function setTokens(t: Tokens | null) {
 
 async function send(path: string, method: string, body: unknown): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 70000);
   try {
     return await fetch(baseUrl + path, {
       method,
