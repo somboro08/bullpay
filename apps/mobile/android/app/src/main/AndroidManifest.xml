@@ -40,6 +40,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Fenêtre de démonstration ; le bouton n'existe que dans les builds de test. -->
+        <activity
+            android:name=".DemoPaymentActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+
         <!-- Service FCM recevant les data messages haute priorité -->
         <service
             android:name=".PushMessagingService"

@@ -21,6 +21,19 @@ class BullpayBridgeModule(private val context: ReactApplicationContext) :
 
     override fun getName(): String = "BullpayBridge"
 
+    private val images = ImagePicker(context)
+
+    override fun getConstants(): MutableMap<String, Any> = mutableMapOf("demo" to BuildConfig.DEMO)
+
+    @ReactMethod
+    fun pickImage(promise: Promise) = UiThreadUtil.runOnUiThread { images.pick(promise) }
+
+    @ReactMethod
+    fun showDemoPayment(delaySeconds: Double, promise: Promise) {
+        if (BuildConfig.DEMO) DemoPayment.schedule(context, delaySeconds.toInt())
+        promise.resolve(BuildConfig.DEMO)
+    }
+
     private inline fun <T> Promise.settle(code: String, block: () -> T) {
         try {
             resolve(block())

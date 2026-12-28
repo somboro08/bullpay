@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"slices"
@@ -53,11 +54,14 @@ var (
 	ErrNoPIN   = apperr.New(http.StatusConflict, "pin_missing", "créez d'abord votre PIN BullPay")
 	ErrNeedOTP = apperr.New(http.StatusForbidden, "otp_required", "vérifiez à nouveau votre numéro pour changer le PIN")
 	ErrProof   = apperr.New(http.StatusUnauthorized, "proof_required", "PIN ou signature biométrique requis")
+	ErrNoSMS   = apperr.New(http.StatusServiceUnavailable, "sms_unavailable", "le code par SMS n'est pas encore disponible : utilisez l'e-mail")
+	ErrNoEmail = apperr.New(http.StatusServiceUnavailable, "email_unavailable", "le code par e-mail n'est pas disponible")
 )
 
 // User is the stored account.
 type User struct {
 	ID, Phone, FirstName, LastName, Email string
+	LoginEmail                            string // proven by a sign-in code, never edited
 	PINSalt, PINHash                      string
 	PINFailures                           int
 	PINLockedUntil                        time.Time
@@ -82,6 +86,7 @@ type otp struct {
 	CodeHash            string
 	ExpiresAt, SentAt   time.Time
 	WindowStart         time.Time
+	Email               string // set when the code went by e-mail
 	SentInWindow, Tries int
 }
 
@@ -110,11 +115,17 @@ type SMSSender interface {
 	Send(ctx context.Context, phone, message string) error
 }
 
+// Mailer delivers one-time codes by e-mail.
+type Mailer interface {
+	Send(ctx context.Context, to, subject, text string) error
+}
+
 // Service implements the identity rules.
 type Service struct {
 	DB            store.DB
-	SMS           SMSSender
-	Secret        string // pepper for OTP and PIN hashes
+	SMS           SMSSender // nil when no gateway is configured
+	Mail          Mailer    // nil when e-mail sign-in is off
+	Secret        string    // pepper for OTP and PIN hashes
 	Now           func() time.Time
 	PINIterations int
 	ExposeOTP     bool // development only
@@ -131,13 +142,26 @@ func (s *Service) mac(parts ...string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// RequestOTP sends a code. The answer is the same whether or not the account exists.
-func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (devCode string, err error) {
+// RequestOTP sends a code by SMS, or by e-mail when an address is given. The
+// answer is the same whether or not the account exists.
+//
+// An e-mail code does not prove who owns the phone number. An existing account
+// therefore only receives codes at the address it was created with.
+func (s *Service) RequestOTP(ctx context.Context, rawPhone, email string) (devCode string, err error) {
 	number, err := phone.Normalize(rawPhone)
 	if err != nil {
 		return "", err
 	}
-	code, now := ids.Digits(6), s.Now()
+	email = strings.ToLower(strings.TrimSpace(email))
+	switch {
+	case email == "" && s.SMS == nil:
+		return "", ErrNoSMS
+	case email != "" && s.Mail == nil:
+		return "", ErrNoEmail
+	case email != "" && !validEmail(email):
+		return "", apperr.Invalid("adresse e-mail invalide")
+	}
+	code, now, deliver := ids.Digits(6), s.Now(), true
 	err = s.DB.Update(ctx, func(tx store.Tx) error {
 		var o otp
 		if err := tx.Get(otps, number, &o); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -149,20 +173,48 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (devCode stri
 		if now.Sub(o.SentAt) < otpCooldown || o.SentInWindow >= otpPerHour {
 			return ErrOTPRate
 		}
-		o.CodeHash, o.ExpiresAt, o.SentAt, o.Tries = s.mac("otp", number, code), now.Add(otpTTL), now, 0
-		o.SentInWindow++
+		if email != "" {
+			var id string
+			var u User
+			switch err := tx.Get(phones, number, &id); {
+			case errors.Is(err, store.ErrNotFound):
+			case err != nil:
+				return err
+			default:
+				if err := tx.Get(users, id, &u); err != nil {
+					return err
+				}
+				deliver = u.LoginEmail == email
+			}
+		}
+		o.SentAt, o.SentInWindow = now, o.SentInWindow+1
+		if deliver {
+			o.CodeHash, o.ExpiresAt, o.Tries, o.Email = s.mac("otp", number, code), now.Add(otpTTL), 0, email
+		}
 		return tx.Put(otps, number, "", o)
 	})
-	if err != nil {
+	if err != nil || !deliver {
 		return "", err
 	}
-	if err := s.SMS.Send(ctx, number, "BullPay : votre code est "+code); err != nil {
+	message := "BullPay : votre code est " + code
+	if email != "" {
+		if err := s.Mail.Send(ctx, email, "Votre code BullPay : "+code,
+			message+"\n\nIl est valable 5 minutes. Ne le partagez avec personne."); err != nil {
+			slog.Error("sign-in e-mail failed", "err", err)
+			return "", apperr.New(http.StatusBadGateway, "email_failed", "envoi de l'e-mail impossible")
+		}
+	} else if err := s.SMS.Send(ctx, number, message); err != nil {
 		return "", apperr.New(http.StatusBadGateway, "sms_failed", "envoi du SMS impossible")
 	}
 	if s.ExposeOTP {
 		return code, nil
 	}
 	return "", nil
+}
+
+func validEmail(email string) bool {
+	a, err := mail.ParseAddress(email)
+	return err == nil && a.Address == email && len(email) <= 200
 }
 
 // VerifyOTP signs the user in, creating the account on first use.
@@ -200,7 +252,7 @@ func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens,
 		var id string
 		switch err := tx.Get(phones, number, &id); {
 		case errors.Is(err, store.ErrNotFound):
-			u = User{ID: ids.New("usr"), Phone: number, CreatedAt: now}
+			u = User{ID: ids.New("usr"), Phone: number, CreatedAt: now, Email: o.Email, LoginEmail: o.Email}
 			if err := tx.Put(phones, number, "", u.ID); err != nil {
 				return err
 			}
@@ -212,6 +264,10 @@ func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Tokens,
 		default:
 			if err := tx.Get(users, id, &u); err != nil {
 				return err
+			}
+			if o.Email != "" && o.Email != u.LoginEmail {
+				ok = false
+				return nil
 			}
 		}
 		sess := Session{ID: ids.Hex(12), UserID: u.ID, OTPAt: now, CreatedAt: now}

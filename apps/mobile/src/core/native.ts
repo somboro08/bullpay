@@ -11,6 +11,9 @@ interface Bridge {
   copyText(text: string): Promise<boolean>;
   areNotificationsEnabled(): Promise<boolean>;
   openNotificationSettings(): Promise<boolean>;
+  pickImage(): Promise<string>;
+  showDemoPayment(delaySeconds: number): Promise<boolean>;
+  getConstants(): {demo: boolean};
 }
 
 const bridge = NativeModules.BullpayBridge as Bridge | undefined;
@@ -30,6 +33,11 @@ export const native = {
   copy: async (text: string) => void (await bridge?.copyText(text)),
   notificationsEnabled: async () => (bridge ? bridge.areNotificationsEnabled() : false),
   openNotificationSettings: async () => (bridge ? void (await bridge.openNotificationSettings()) : Linking.openSettings()),
+  /** Photo choisie, réduite et encodée en JPEG base64 ; vide si annulé. */
+  pickImage: async () => (bridge ? bridge.pickImage() : ''),
+  /** Vrai seulement dans les builds de test. */
+  demo: !!bridge?.getConstants?.().demo,
+  showDemoPayment: async (seconds: number) => void (await bridge?.showDemoPayment(seconds)),
   async askNotifications() {
     if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
       await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);

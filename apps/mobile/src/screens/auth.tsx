@@ -4,7 +4,7 @@ import {ArrowRight, Lock1, Mobile, SecuritySafe, Sms, Wallet3, WifiSquare} from 
 import {api, getBaseUrl, serverIsConfigurable, setBaseUrl, Tokens, User} from '../core/api';
 import {native} from '../core/native';
 import {useSession} from '../core/session';
-import {Appear, Button, ErrorText, Field, Screen, State, Txt} from '../ui/kit';
+import {Appear, Button, Chips, ErrorText, Field, Screen, State, Txt} from '../ui/kit';
 import {PinPad} from '../ui/PinPad';
 import {icon, radius, space, usePalette} from '../ui/theme';
 
@@ -47,12 +47,15 @@ export function Offline() {
   );
 }
 
-/** Numéro de téléphone puis code reçu par SMS. */
+/** Numéro de téléphone, puis code reçu par e-mail ou par SMS. */
 export function SignIn() {
   const c = usePalette();
   const {signIn} = useSession();
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('+229');
+  const [email, setEmail] = useState('');
+  const [channels, setChannels] = useState({sms: true, email: false});
+  const [channel, setChannel] = useState<'email' | 'sms'>('sms');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
   const [wait, setWait] = useState(0);
@@ -61,6 +64,13 @@ export function SignIn() {
   const [resetPin, setResetPin] = useState(false);
   const [server, setServer] = useState<string | null>(null);
 
+  // Le serveur dit quels envois sont configurés.
+  useEffect(() => {
+    api<{sms: boolean; email: boolean}>('/v1/auth/channels').then(found => {
+      setChannels(found);
+      setChannel(found.email ? 'email' : 'sms');
+    }, () => {});
+  }, [server]);
   useEffect(() => {
     native.secureGet('reset_pin').then(v => setResetPin(v === '1'));
   }, []);
@@ -87,7 +97,8 @@ export function SignIn() {
     if (server !== null) {
       await setBaseUrl(server);
     }
-    const out = await api<{retry_in_seconds: number; dev_code?: string}>('/v1/auth/otp/request', 'POST', {phone});
+    const out = await api<{retry_in_seconds: number; dev_code?: string}>('/v1/auth/otp/request', 'POST',
+      {phone, ...(channel === 'email' ? {email: email.trim()} : {})});
     setDevCode(out.dev_code ?? '');
     setWait(out.retry_in_seconds);
     setCode('');
@@ -101,9 +112,15 @@ export function SignIn() {
 
   if (step === 'phone') {
     return (
-      <Screen footer={<Button label="Recevoir le code" icon={ArrowRight} busy={busy} disabled={phone.length < 9} onPress={request} />}>
-        <Hero icon={Mobile} title="Votre numéro" text="Nous vous envoyons un code par SMS pour vérifier qu'il est bien à vous." />
+      <Screen footer={<Button label="Recevoir le code" icon={ArrowRight} busy={busy} disabled={phone.length < 9 || (channel === 'email' && !email.includes('@'))} onPress={request} />}>
+        <Hero icon={Mobile} title="Votre numéro" text={channel === 'email' ? 'Nous vous envoyons un code de connexion par e-mail.' : "Nous vous envoyons un code par SMS pour vérifier qu'il est bien à vous."} />
+        {channels.email && channels.sms ? (
+          <Chips value={channel} onChange={setChannel} options={[{key: 'email', label: 'Code par e-mail'}, {key: 'sms', label: 'Code par SMS'}]} />
+        ) : null}
         <Field label="Numéro avec l'indicatif du pays" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoFocus />
+        {channel === 'email' ? (
+          <Field label="Votre e-mail" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
+        ) : null}
         <ErrorText message={error} />
         {serverIsConfigurable ? (
           server === null
@@ -119,7 +136,7 @@ export function SignIn() {
       <Button label={wait > 0 ? `Renvoyer dans ${wait} s` : 'Renvoyer le code'} tone="soft" disabled={wait > 0 || busy} onPress={request} />
       <Button label="Changer de numéro" tone="plain" onPress={() => { setStep('phone'); setError(''); }} />
     </>}>
-      <Hero icon={Sms} title="Code reçu" text={`Saisissez les 6 chiffres envoyés au ${phone}.`} />
+      <Hero icon={Sms} title="Code reçu" text={`Saisissez les 6 chiffres envoyés à ${channel === 'email' ? email.trim() : phone}. ${channel === 'email' ? 'Pensez à regarder les indésirables.' : ''}`} />
       <Field label="Code à 6 chiffres" value={code} onChangeText={t => setCode(t.replace(/\D/g, '').slice(0, 6))}
         keyboardType="number-pad" autoComplete="sms-otp" autoFocus
         style={{fontSize: 34, textAlign: 'center', letterSpacing: 12}} />

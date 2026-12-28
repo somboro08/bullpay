@@ -7,7 +7,8 @@ import pathlib
 
 # method, path, tag, auth, summary, request fields
 ROUTES = [
-    ("POST", "/v1/auth/otp/request", "auth", "none", "Envoyer un code OTP", "phone"),
+    ("GET", "/v1/auth/channels", "auth", "none", "Canaux de connexion disponibles", ""),
+    ("POST", "/v1/auth/otp/request", "auth", "none", "Envoyer un code OTP (SMS, ou e-mail si fourni)", "phone email"),
     ("POST", "/v1/auth/otp/verify", "auth", "none", "Vérifier le code et ouvrir une session", "phone code"),
     ("POST", "/v1/auth/refresh", "auth", "none", "Renouveler les jetons (rotation)", "refresh_token"),
     ("POST", "/v1/auth/logout", "auth", "user", "Fermer la session", ""),
@@ -52,6 +53,9 @@ ROUTES = [
     ("PUT", "/v1/catalogs/{id}/products/{product}", "catalogs", "merchant", "Modifier un produit",
      "title description images price_minor currency sale_mode sku stock variants active"),
     ("GET", "/v1/public/catalogs/{id}", "catalogs", "none", "Catalogue publié", ""),
+    ("GET", "/v1/public/products/{id}", "catalogs", "none", "Fiche produit publiée", ""),
+    ("POST", "/v1/media", "catalogs", "merchant", "Envoyer une photo", "data_base64"),
+    ("GET", "/v1/media/{id}", "catalogs", "none", "Lire une photo (stockage en base)", ""),
     ("POST", "/v1/public/orders", "orders", "none", "Commander (total calculé par le serveur)", "catalog_id phone rail items"),
     ("GET", "/v1/public/orders/{id}", "orders", "none", "Suivre une commande", ""),
     ("GET", "/v1/orders", "orders", "merchant", "Commandes reçues", ""),

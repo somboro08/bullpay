@@ -67,6 +67,7 @@ type Product struct {
 	Active      bool      `json:"active"`
 	Stock       int       `json:"stock"` // ignored when there are variants
 	Variants    []Variant `json:"variants"`
+	URL         string    `json:"url"` // public page, computed on read
 }
 
 // Line is a priced quantity taken from stock. Price and titles are frozen here.
@@ -85,7 +86,12 @@ type Service struct {
 	Money    money.Rules
 	WebURL   string
 	Merchant func(*http.Request) (merchantID string, err error)
+	// MerchantName is shown on public pages.
+	MerchantName func(ctx context.Context, merchantID string) (string, error)
+	MediaPrefix  string // our own image addresses, plain http in development
 }
+
+func (s *Service) productURL(id string) string { return s.WebURL + "/produit/" + id }
 
 // Reserve takes stock and returns the priced line, inside the order transaction.
 func (s *Service) Reserve(tx store.Tx, catalogID, productID, variantID string, qty int) (Line, error) {
@@ -149,6 +155,9 @@ func (s *Service) products(ctx context.Context, catalogID string) (out []Product
 	if out == nil {
 		out = []Product{}
 	}
+	for i := range out {
+		out[i].URL = s.productURL(out[i].ID)
+	}
 	return out, err
 }
 
@@ -195,7 +204,18 @@ func (s *Service) checkProduct(p *Product) error {
 			return apperr.Invalid("variante invalide")
 		}
 	}
-	return httpsOnly(p.Images...)
+	for _, image := range p.Images {
+		if s.MediaPrefix != "" && strings.HasPrefix(image, s.MediaPrefix) {
+			continue
+		}
+		if image == "" {
+			return apperr.Invalid("image vide")
+		}
+		if err := httpsOnly(image); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // owned returns the catalog only to its merchant.
@@ -265,6 +285,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			}
 			return tx.Put(products, p.ID, p.CatalogID, p)
 		})
+		p.URL = s.productURL(p.ID)
 		return http.StatusOK, p, err
 	}
 
@@ -317,6 +338,19 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			return 0, nil, err
 		}
 		return saveProduct(w, r, Product{ID: r.PathValue("product"), CatalogID: c.ID}, false)
+	})
+	handle("GET /v1/public/products/{id}", func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
+		p, err := store.Load[Product](r.Context(), s.DB, products, r.PathValue("id"))
+		if err != nil || !p.Active {
+			return 0, nil, apperr.ErrNotFound
+		}
+		c, err := s.Get(r.Context(), p.CatalogID)
+		if err != nil || c.Status != Published {
+			return 0, nil, apperr.ErrNotFound
+		}
+		name, err := s.MerchantName(r.Context(), c.MerchantID)
+		p.URL = s.productURL(p.ID)
+		return http.StatusOK, map[string]any{"catalog": c, "product": p, "merchant_name": name}, err
 	})
 	handle("GET /v1/public/catalogs/{id}", func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
 		c, err := s.Get(r.Context(), r.PathValue("id"))

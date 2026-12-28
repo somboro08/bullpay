@@ -74,8 +74,8 @@ export default function CatalogPage() {
               const set = (n: number) => setCart({...cart, [c.key]: Math.max(0, Math.min(n, c.stock))});
               return (
                 <article key={c.key} className="card stack">
-                  {c.product.images?.[0] && <img src={c.product.images[0]} alt={c.label} />}
-                  <h2>{c.label}</h2>
+                  {c.product.images?.[0] && <a href={`/produit/${c.product.id}`}><img src={c.product.images[0]} alt={c.label} /></a>}
+                  <h2><a href={`/produit/${c.product.id}`}>{c.label}</a></h2>
                   <p className="who">{money(c.price, c.product.currency)}</p>
                   {c.stock === 0 ? (
                     <p className="muted">Épuisé</p>

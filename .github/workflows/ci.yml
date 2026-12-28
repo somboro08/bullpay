@@ -105,13 +105,21 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - run: pnpm install --frozen-lockfile --filter @bullpay/mobile
+      - name: Adresse de l'API de test (variable de dépôt BULLPAY_API_URL)
+        env:
+          API_URL: ${{ vars.BULLPAY_API_URL }}
+        run: |
+          if [ -n "$API_URL" ]; then
+            node -e 'require("fs").writeFileSync("apps/mobile/src/config.ts", "export const API_URL = " + JSON.stringify(process.env.API_URL) + ";\n")'
+          fi
+
       # Release : le JavaScript est embarqué, l'APK s'ouvre sans serveur Metro.
       - name: Compile
         working-directory: apps/mobile/android
         run: |
           chmod +x gradlew generate-keystore.sh
           ./generate-keystore.sh debug
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease -PbullpayDemo=true --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: bullpay-test-apk

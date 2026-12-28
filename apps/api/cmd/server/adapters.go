@@ -20,11 +20,11 @@ func openStore(ctx context.Context, url string) (store.DB, error) {
 	if url == "" {
 		return store.NewMemory(), nil
 	}
-	db, err := sql.Open("pgx", url)
+	db, err := sql.Open("pgx", store.PostgresDSN(url))
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(20)
+	db.SetMaxOpenConns(10) // shared poolers allow few connections
 	return store.NewSQL(ctx, db)
 }
 

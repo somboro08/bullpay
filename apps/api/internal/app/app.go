@@ -13,6 +13,7 @@ import (
 	"github.com/bullpay/api/internal/modules/catalog"
 	"github.com/bullpay/api/internal/modules/identity"
 	"github.com/bullpay/api/internal/modules/links"
+	"github.com/bullpay/api/internal/modules/media"
 	"github.com/bullpay/api/internal/modules/merchants"
 	"github.com/bullpay/api/internal/modules/notifications"
 	"github.com/bullpay/api/internal/modules/orders"
@@ -31,7 +32,8 @@ import (
 // Deps are the adapters chosen by the process.
 type Deps struct {
 	DB      store.DB
-	SMS     identity.SMSSender
+	SMS     identity.SMSSender // nil: no SMS sign-in
+	Mail    identity.Mailer    // nil: no e-mail sign-in
 	Push    notifications.Dispatcher
 	Limiter ratelimit.Limiter // general traffic
 	Strict  ratelimit.Limiter // sign-in and anonymous writes
@@ -48,6 +50,7 @@ type App struct {
 	Catalog       *catalog.Service
 	Orders        *orders.Service
 	Billing       *billing.Service
+	Media         *media.Service
 	Webhooks      *webhooks.Module
 	Notifications *notifications.Module
 	deps          Deps
@@ -63,6 +66,7 @@ func New(cfg config.Config, d Deps) *App {
 	a := &App{Config: cfg, deps: d}
 
 	a.Identity = identity.NewService(d.DB, d.SMS, cfg.AppSecret)
+	a.Identity.Mail = d.Mail
 	a.Identity.Now, a.Identity.ExposeOTP = d.Now, !cfg.Production()
 
 	a.Merchants = &merchants.Service{DB: d.DB, Secret: cfg.AppSecret, AdminKey: cfg.AdminAPIKey,
@@ -72,7 +76,7 @@ func New(cfg config.Config, d Deps) *App {
 		}}
 
 	registry := providers.NewRegistry(
-		providers.Sandbox{Enabled: !cfg.Production()},
+		providers.Sandbox{Enabled: cfg.SandboxPayments()},
 		&providers.MoMo{BaseURL: cfg.MoMoBaseURL, SubscriptionKey: cfg.MoMoSubscriptionKey,
 			APIUser: cfg.MoMoAPIUser, APIKey: cfg.MoMoAPIKey, Environment: cfg.MoMoEnvironment},
 		providers.Unavailable{Rail: "moov_money", Name: "Moov Money", Note: "Intégration à faire à partir de la documentation marchande officielle."},
@@ -98,6 +102,16 @@ func New(cfg config.Config, d Deps) *App {
 			m, err := a.Merchants.Resolve(r)
 			return m.ID, err
 		}}
+	a.Media = &media.Service{DB: d.DB, Storage: media.Database{DB: d.DB, BaseURL: cfg.PublicAPIURL},
+		Allow: func(r *http.Request) error { _, err := a.Merchants.Resolve(r); return err }}
+	if cfg.SupabaseURL != "" && cfg.SupabaseKey != "" {
+		a.Media.Storage = media.Supabase{URL: cfg.SupabaseURL, Key: cfg.SupabaseKey, Bucket: cfg.SupabaseBucket}
+	}
+	a.Catalog.MediaPrefix = cfg.PublicAPIURL + "/v1/media/"
+	a.Catalog.MerchantName = func(ctx context.Context, id string) (string, error) {
+		m, err := a.Merchants.ByID(ctx, id)
+		return m.Name, err
+	}
 	a.Orders = &orders.Service{DB: d.DB, Catalog: a.Catalog, Payments: a.Payments, Merchant: merchant, Lookup: lookup}
 	a.Billing = &billing.Service{DB: d.DB, Payments: a.Payments, Money: rules, Now: d.Now, Merchant: merchant, Lookup: lookup}
 
@@ -144,7 +158,7 @@ func (a *App) Handler() http.Handler {
 	a.Identity.Routes(mux)
 	a.Merchants.Routes(mux)
 	a.Payments.Routes(mux, payments.Auth{
-		Sandbox: !a.Config.Production(),
+		Sandbox: a.Config.SandboxPayments(),
 		Scope:   a.Merchants.Scope,
 		Merchant: func(r *http.Request) (payments.Merchant, error) {
 			m, err := a.Merchants.Resolve(r)
@@ -163,6 +177,7 @@ func (a *App) Handler() http.Handler {
 	})
 	a.Links.Routes(mux)
 	a.Catalog.Routes(mux)
+	a.Media.Routes(mux)
 	a.Orders.Routes(mux)
 	a.Billing.Routes(mux)
 	a.Webhooks.Routes(mux)

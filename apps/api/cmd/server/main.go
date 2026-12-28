@@ -15,6 +15,7 @@ import (
 	"github.com/bullpay/api/internal/modules/identity"
 	"github.com/bullpay/api/internal/modules/notifications"
 	"github.com/bullpay/api/internal/platform/config"
+	"github.com/bullpay/api/internal/platform/mailer"
 )
 
 func main() {
@@ -41,11 +42,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var sms identity.SMSSender = identity.LogSMS{}
-	if cfg.SMSWebhookURL != "" {
+	var sms identity.SMSSender
+	switch {
+	case cfg.SMSWebhookURL != "":
 		sms = identity.WebhookSMS{URL: cfg.SMSWebhookURL, Token: cfg.SMSWebhookToken}
+	case !cfg.Production():
+		sms = identity.LogSMS{}
 	}
-	a := app.New(cfg, app.Deps{DB: db, SMS: sms, Push: pushDispatcher(cfg), Limiter: general, Strict: strict})
+	var mail identity.Mailer
+	if cfg.EmailLogin {
+		mail = mailer.New(cfg.MailerSendKey, cfg.ResendKey, cfg.EmailFrom, cfg.EmailFromName)
+	}
+	a := app.New(cfg, app.Deps{DB: db, SMS: sms, Mail: mail, Push: pushDispatcher(cfg), Limiter: general, Strict: strict})
 
 	if !cfg.Production() {
 		if err := a.Merchants.Seed(ctx, "mrc_demo_01", "Boutique Soleil", cfg.DevMerchantKey, cfg.DevWebhookSecret); err != nil {

@@ -29,12 +29,18 @@ android {
 
     namespace "com.bullpay"
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId "com.bullpay"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "0.1.0"
+        // Bouton de démonstration : builds debug, ou -PbullpayDemo=true.
+        buildConfigField "boolean", "DEMO", "${project.findProperty('bullpayDemo') == 'true'}"
     }
 
     signingConfigs {
@@ -66,6 +72,7 @@ android {
         debug {
             signingConfig signingConfigs.debug
             manifestPlaceholders = [usesCleartextTraffic: "true"]
+            buildConfigField "boolean", "DEMO", "true"
         }
         release {
             signingConfig signingConfigs.release

@@ -1,8 +1,9 @@
 import React, {useState} from 'react';
 import {View} from 'react-native';
-import {Calendar, Receipt21, TickCircle, Warning2} from 'iconsax-react-native';
+import {Calendar, Notification, Receipt21, TickCircle, Warning2} from 'iconsax-react-native';
 import {api, Page, Payment, Status} from '../core/api';
 import {money, statusInfo, when} from '../core/format';
+import {native} from '../core/native';
 import {useLoad} from '../core/useLoad';
 import {useNav} from '../nav/navigator';
 import {Appear, Button, Chips, Field, Header, Row, Screen, Segmented, Skeleton, State, Txt} from '../ui/kit';
@@ -82,11 +83,29 @@ function History() {
   );
 }
 
+/** Montre l'idée : une notification ouvre le paiement par-dessus l'application en cours. */
+function DemoButton() {
+  const [sent, setSent] = useState(false);
+  const start = async () => {
+    await native.askNotifications();
+    await native.showDemoPayment(6);
+    setSent(true);
+    setTimeout(() => setSent(false), 6000);
+  };
+  return (
+    <View style={{padding: space.md, paddingBottom: 0}}>
+      <Button tone="soft" icon={Notification} disabled={sent} onPress={start}
+        label={sent ? 'Ouvrez une autre application…' : 'Démo : recevoir un paiement'} />
+    </View>
+  );
+}
+
 export function HomeTab({open}: {open: (id: string) => void}) {
   const [tab, setTab] = useState<'pending' | 'history'>('pending');
   return (
     <View style={{flex: 1}}>
       <Segmented value={tab} onChange={setTab} options={[{key: 'pending', label: 'Validation'}, {key: 'history', label: 'Historique'}]} />
+      {native.demo && tab === 'pending' ? <DemoButton /> : null}
       {tab === 'pending' ? <Pending open={open} /> : <History />}
     </View>
   );

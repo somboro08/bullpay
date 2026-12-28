@@ -10,7 +10,7 @@ import {AllPending, HomeTab, PaymentDetail} from './screens/home';
 import {PayTab} from './screens/pay';
 import {RequestSheet} from './screens/request';
 import {Account, Help, Notifications, Security} from './screens/settings';
-import {CatalogDetail, LinkDetail, NewCatalog, NewLink, NewProduct, StudioTab} from './screens/studio';
+import {CatalogDetail, LinkDetail, NewCatalog, NewLink, NewProduct, ProductDetail, StudioTab} from './screens/studio';
 import {Header, IconButton, Row, Txt} from './ui/kit';
 import {icon, radius, space, usePalette} from './ui/theme';
 
@@ -138,6 +138,7 @@ function Root() {
               case 'newCatalog': return <NewCatalog />;
               case 'catalog': return <CatalogDetail id={p.id} />;
               case 'newProduct': return <NewProduct catalog={p.catalog} />;
+              case 'product': return <ProductDetail catalog={p.catalog} id={p.id} />;
               default: return null;
             }
           }} />

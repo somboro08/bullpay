@@ -65,8 +65,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	}
 	ok := map[string]bool{"ok": true}
 
+	mux.HandleFunc("GET /v1/auth/channels", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.JSON(w, http.StatusOK, map[string]bool{"sms": s.SMS != nil, "email": s.Mail != nil})
+	})
 	public("POST /v1/auth/otp/request", func(r *http.Request, b body) (any, error) {
-		code, err := s.RequestOTP(r.Context(), b.Phone)
+		code, err := s.RequestOTP(r.Context(), b.Phone, b.Email)
 		out := map[string]any{"sent": true, "retry_in_seconds": int(otpCooldown.Seconds())}
 		if code != "" {
 			out["dev_code"] = code

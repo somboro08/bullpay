@@ -146,7 +146,8 @@ export function Field({label, ...props}: TextInputProps & {label: string}) {
       <TextInput accessibilityLabel={label} placeholderTextColor={c.soft} {...props}
         onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={[{minHeight: 62, borderRadius: radius.sm, borderWidth: 2, borderColor: focus ? c.primary : c.line,
-          backgroundColor: c.card, color: c.text, fontSize: 20, fontWeight: '600', paddingHorizontal: space.md}, props.style]} />
+          backgroundColor: c.card, color: c.text, fontSize: 20, fontWeight: '600', paddingHorizontal: space.md},
+          props.multiline && {minHeight: 124, paddingVertical: space.sm, textAlignVertical: 'top'}, props.style]} />
     </View>
   );
 }

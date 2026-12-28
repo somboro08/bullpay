@@ -10,10 +10,17 @@ components:
     merchantKey: {type: apiKey, in: header, name: X-API-Key}
     userToken: {type: http, scheme: bearer}
 paths:
+  /v1/auth/channels:
+    get:
+      tags: [auth]
+      summary: "Canaux de connexion disponibles"
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
   /v1/auth/otp/request:
     post:
       tags: [auth]
-      summary: "Envoyer un code OTP"
+      summary: "Envoyer un code OTP (SMS, ou e-mail si fourni)"
       requestBody:
         content:
           application/json:
@@ -21,6 +28,7 @@ paths:
               type: object
               properties:
                 phone: {type: string}
+                email: {type: string}
       responses:
         "2XX": {description: Succès}
         "4XX": {description: Erreur}
@@ -541,6 +549,39 @@ paths:
     get:
       tags: [catalogs]
       summary: "Catalogue publié"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/public/products/{id}:
+    get:
+      tags: [catalogs]
+      summary: "Fiche produit publiée"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/media:
+    post:
+      tags: [catalogs]
+      summary: "Envoyer une photo"
+      security: [{merchantKey: []}, {userToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data_base64: {type: string}
+      responses:
+        "2XX": {description: Succès}
+        "4XX": {description: Erreur}
+  /v1/media/{id}:
+    get:
+      tags: [catalogs]
+      summary: "Lire une photo (stockage en base)"
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:

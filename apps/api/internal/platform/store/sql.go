@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS documents (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	PRIMARY KEY (collection, id)
 );
-CREATE INDEX IF NOT EXISTS documents_owner ON documents (collection, owner);`
+CREATE INDEX IF NOT EXISTS documents_owner ON documents (collection, owner);
+-- Hosts such as Supabase publish the "public" schema over HTTP. Row level
+-- security without any policy closes that door; the owner is not affected.
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;`
 
 // SQL is the PostgreSQL implementation of DB. The driver is registered by cmd/server.
 type SQL struct{ db *sql.DB }

@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
-import {Alert, Share, View} from 'react-native';
-import {Add, Box1, Copy, ExportSquare, Link21, Share as ShareIcon, Shop, Warning2} from 'iconsax-react-native';
+import {Alert, Image, ScrollView, Share, View} from 'react-native';
+import {Add, Box1, Camera, Copy, ExportSquare, Link21, Share as ShareIcon, Shop, Warning2} from 'iconsax-react-native';
 import {api, ApiError, Catalog, Page, PayLink, Product} from '../core/api';
 import {money, toMinor} from '../core/format';
 import {native} from '../core/native';
@@ -208,7 +208,7 @@ export function CatalogDetail({id}: {id: string}) {
       <View style={{paddingHorizontal: space.md}}><ErrorText message={error || submit.error} /></View>
       <View>
         {data?.products.map(p => (
-          <Row key={p.id} icon={Box1} tone={p.stock > 0 || p.variants?.length ? 'ok' : 'warn'} title={p.title}
+          <Row key={p.id} onPress={() => nav.push('product', {catalog: id, id: p.id})} icon={Box1} tone={p.stock > 0 || p.variants?.length ? 'ok' : 'warn'} title={p.title}
             detail={p.variants?.length ? `${p.variants.length} variante(s)` : `Stock : ${p.stock}`}
             value={money(p.price_minor, p.currency)} />
         ))}
@@ -230,27 +230,86 @@ export function CatalogDetail({id}: {id: string}) {
   );
 }
 
+/** Choix d'une photo puis envoi ; renvoie son adresse publique. */
+async function uploadPhoto(): Promise<string> {
+  const data_base64 = await native.pickImage();
+  return data_base64 ? (await api<{url: string}>('/v1/media', 'POST', {data_base64})).url : '';
+}
+
+function Photos({images, onAdd, busy}: {images: string[]; onAdd: () => void; busy: boolean}) {
+  return (
+    <View style={{gap: space.sm}}>
+      {images.length ? (
+        <ScrollView horizontal contentContainerStyle={{gap: space.sm}}>
+          {images.map(uri => <Image key={uri} source={{uri}} style={{width: 140, height: 140, borderRadius: 16}} />)}
+        </ScrollView>
+      ) : null}
+      {images.length < 8 ? <Button label="Ajouter une photo" icon={Camera} tone="soft" busy={busy} onPress={onAdd} /> : null}
+    </View>
+  );
+}
+
 export function NewProduct({catalog}: {catalog: string}) {
   const nav = useNav();
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [images, setImages] = useState<string[]>([]);
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('1');
   const [mode, setMode] = useState<'unit' | 'lot' | 'weight'>('unit');
   const {busy, error, run} = useSubmit();
   const minor = toMinor(price, 'XOF');
+  const addPhoto = () => run(async () => {
+    const url = await uploadPhoto();
+    if (url) setImages(all => [...all, url]);
+  });
   const create = () => run(async () => {
-    await api(`/v1/catalogs/${catalog}/products`, 'POST', {title, price_minor: minor, currency: 'XOF', stock: Number(stock) || 0, sale_mode: mode});
+    await api(`/v1/catalogs/${catalog}/products`, 'POST', {title, description, images, price_minor: minor, currency: 'XOF', stock: Number(stock) || 0, sale_mode: mode});
     nav.back();
   });
   return (
     <Screen header={<Header title="Nouveau produit" onBack={nav.back} />}
       footer={<Button label="Ajouter" icon={Add} busy={busy} disabled={!title.trim() || !minor} onPress={create} />}>
-      <Field label="Nom du produit" value={title} onChangeText={setTitle} autoFocus />
+      <Photos images={images} onAdd={addPhoto} busy={busy} />
+      <Field label="Nom du produit" value={title} onChangeText={setTitle} />
+      <Field label="Détails (taille, matière, livraison…)" value={description} onChangeText={setDescription} multiline />
       <Field label="Prix en XOF" value={price} onChangeText={setPrice} keyboardType="number-pad" />
       <Field label="Quantité en stock" value={stock} onChangeText={t => setStock(t.replace(/\D/g, ''))} keyboardType="number-pad" />
       <Txt kind="small">Vente</Txt>
       <Chips value={mode} onChange={setMode} options={[{key: 'unit', label: 'À l’unité'}, {key: 'lot', label: 'Par lot'}, {key: 'weight', label: 'Au poids'}]} />
       <ErrorText message={error} />
+    </Screen>
+  );
+}
+
+export function ProductDetail({catalog, id}: {catalog: string; id: string}) {
+  const nav = useNav();
+  const c = usePalette();
+  const {data, error, reload} = useLoad(() => api<{catalog: Catalog; products: Product[]}>(`/v1/catalogs/${catalog}`), [catalog]);
+  const submit = useSubmit();
+  const p = data?.products.find(x => x.id === id);
+  const addPhoto = () => submit.run(async () => {
+    const url = await uploadPhoto();
+    if (url && p) {
+      await api(`/v1/catalogs/${catalog}/products/${id}`, 'PUT', {images: [...(p.images ?? []), url]});
+      await reload();
+    }
+  });
+  return (
+    <Screen header={<Header title="Produit" onBack={nav.back} />}>
+      {!data && !error ? <Skeleton /> : null}
+      <ErrorText message={error || submit.error} />
+      {p ? (
+        <Appear style={{gap: space.md}}>
+          <Photos images={p.images ?? []} onAdd={addPhoto} busy={submit.busy} />
+          <Txt kind="title">{p.title}</Txt>
+          <Txt kind="display">{money(p.price_minor, p.currency)}</Txt>
+          {p.description ? <Txt color={c.soft}>{p.description}</Txt> : null}
+          {data?.catalog.status === 'published'
+            ? <ShareCard url={p.url} title={`${p.title} · ${money(p.price_minor, p.currency)}`} />
+            : <Txt color={c.soft}>Publiez le catalogue pour partager ce produit.</Txt>}
+        </Appear>
+      ) : null}
     </Screen>
   );
 }

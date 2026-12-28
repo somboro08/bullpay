@@ -12,3 +12,12 @@
 3. Les tâches de fond supposent une seule instance du serveur (notifications et webhooks pourraient partir en double à plusieurs).
 4. Le premier stockage de l'application sur iOS n'est pas implémenté ; iOS n'est pas livrable.
 5. Aucun audit externe ni certification.
+
+## Mode staging, e-mail et photos
+
+- `staging` est durci comme la production ; seul le simulateur de paiement s'ajoute.
+- Connexion par e-mail : un compte existant ne reçoit un code qu'à l'adresse de sa
+  création. Risque restant : le premier inscrit peut réserver le numéro d'un autre.
+  Désactivée en production sauf `EMAIL_LOGIN=true`.
+- Photos : réservées aux marchands, type lu dans le contenu, 2 Mo au plus. Elles
+  sont publiques. Aucun quota de stockage par marchand.

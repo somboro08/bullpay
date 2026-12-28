@@ -19,3 +19,5 @@ Avec PostgreSQL et Redis : `docker compose up -d`, puis définir `DATABASE_URL` 
 
 ## Documentation
 [Audit](docs/audit/BULLPAY_AUDIT.md) · [Architecture](docs/architecture/OVERVIEW.md) · [Sécurité](docs/architecture/SECURITY_MODEL.md) · [Décisions à confirmer](docs/product/DECISIONS_A_CONFIRMER.md) · [Signature Android](apps/mobile/android/SIGNING.md)
+
+Déploiement de test (Render + Supabase) : [docs/DEPLOIEMENT_RENDER.md](docs/DEPLOIEMENT_RENDER.md).

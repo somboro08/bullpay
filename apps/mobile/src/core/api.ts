@@ -17,6 +17,7 @@ export interface PayLink {
 }
 export interface Catalog {id: string; name: string; description: string; status: 'draft' | 'published' | 'archived'; url: string}
 export interface Product {
+  url: string;
   id: string; title: string; description: string; price_minor: number; currency: string; stock: number;
   active: boolean; sale_mode: string; images: string[]; variants: {id: string; name: string; price_minor: number; stock: number}[];
 }
