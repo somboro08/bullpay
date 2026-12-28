@@ -10,8 +10,8 @@ dépôt et la branche `refonte/modulaire`.
 |---|---|
 | `DATABASE_URL` | Supabase > Connect > *Transaction pooler* (port 6543). Encodez les caractères spéciaux du mot de passe (`@` = `%40`, `#` = `%23`). |
 | `PUBLIC_WEB_BASE_URL` | adresse de `bullpay-web`, par ex. `https://bullpay-web.onrender.com` |
-| `MAILERSEND_API_KEY` | une clé **neuve** |
-| `EMAIL_FROM` | adresse d'un domaine vérifié dans MailerSend |
+| `RESEND_API_KEY` | clé Resend (`re_…`) |
+| `EMAIL_FROM` | adresse d'un domaine vérifié dans Resend (Domains) |
 | `SUPABASE_URL` | `https://<projet>.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | la clé `sb_secret_…` (orthographe exacte, avec `KEY`) |
 
@@ -19,8 +19,8 @@ dépôt et la branche `refonte/modulaire`.
 `render.yaml`. Si vous créez le service à la main, ajoutez-les (`APP_SECRET` :
 32 caractères ou plus).
 
-Inutiles : `DIRECT_URL`, `GOOGLE_*`, `api_key`. `RESEND_API_KEY` ne sert que si
-`MAILERSEND_API_KEY` est absente.
+Inutiles : `DIRECT_URL`, `GOOGLE_*`, `api_key`, `MAILERSEND_API_KEY`. Ne définissez
+pas cette dernière : elle serait utilisée à la place de Resend.
 
 ## Variable de `bullpay-web`
 

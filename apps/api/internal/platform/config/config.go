@@ -120,7 +120,7 @@ func Load(getenv func(string) string) (Config, error) {
 			missing = append(missing, "DATABASE_URL")
 		}
 		if c.SMSWebhookURL == "" && !c.EmailLogin {
-			missing = append(missing, "SMS_WEBHOOK_URL (or e-mail sign-in: EMAIL_FROM and MAILERSEND_API_KEY)")
+			missing = append(missing, "SMS_WEBHOOK_URL (or e-mail sign-in: EMAIL_FROM and RESEND_API_KEY)")
 		}
 		momoSandbox := c.MoMoEnvironment == "sandbox" || strings.Contains(c.MoMoBaseURL, "sandbox")
 		if c.Env == "production" && c.MoMoAPIKey != "" && momoSandbox {

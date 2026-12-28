@@ -22,7 +22,7 @@ services:
         sync: false
       - key: PUBLIC_WEB_BASE_URL
         sync: false
-      - key: MAILERSEND_API_KEY
+      - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
         sync: false
