@@ -6,4 +6,10 @@
         <item name="android:navigationBarColor">@color/bp_bg</item>
         <item name="android:windowLightStatusBar">@bool/bp_light_bars</item>
     </style>
+    <style name="SheetTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
 </resources>

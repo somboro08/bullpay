@@ -22,6 +22,9 @@ def releaseKeyPassword = keystoreProps.getProperty("BULLPAY_KEY_PASSWORD") ?: Sy
 def hasReleaseKeystore = releaseStoreFile != null && file(releaseStoreFile).exists() &&
     releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
+// Site dont les liens ouvrent l'application.
+def webHost = project.findProperty('bullpayWebHost') ?: "bullpayweb.onrender.com"
+
 android {
     ndkVersion "27.1.12297006"
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -39,6 +42,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "0.1.0"
+        buildConfigField "String", "WEB_HOST", "\"${webHost}\""
         // Bouton de démonstration : builds debug, ou -PbullpayDemo=true.
         buildConfigField "boolean", "DEMO", "${project.findProperty('bullpayDemo') == 'true'}"
     }
@@ -71,12 +75,12 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
-            manifestPlaceholders = [usesCleartextTraffic: "true"]
+            manifestPlaceholders = [usesCleartextTraffic: "true", webHost: webHost]
             buildConfigField "boolean", "DEMO", "true"
         }
         release {
             signingConfig signingConfigs.release
-            manifestPlaceholders = [usesCleartextTraffic: "false"]
+            manifestPlaceholders = [usesCleartextTraffic: "false", webHost: webHost]
             minifyEnabled false
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

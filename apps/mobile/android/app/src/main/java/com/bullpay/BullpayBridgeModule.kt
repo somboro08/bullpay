@@ -26,6 +26,20 @@ class BullpayBridgeModule(private val context: ReactApplicationContext) :
     override fun getConstants(): MutableMap<String, Any> = mutableMapOf("demo" to BuildConfig.DEMO)
 
     @ReactMethod
+    fun closeSheet(promise: Promise) {
+        (context.currentActivity as? SheetActivity)?.finish()
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun openApp(promise: Promise) {
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(open)
+        (context.currentActivity as? SheetActivity)?.finish()
+        promise.resolve(true)
+    }
+
+    @ReactMethod
     fun pickImage(promise: Promise) = UiThreadUtil.runOnUiThread { images.pick(promise) }
 
     @ReactMethod

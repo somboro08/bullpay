@@ -8,7 +8,7 @@ import {Layer, Stack, useNav} from './nav/navigator';
 import {CreatePin, Offline, ProfileStep, SignIn, Splash, Unlock} from './screens/auth';
 import {AllPending, HomeTab, PaymentDetail} from './screens/home';
 import {PayTab} from './screens/pay';
-import {RequestSheet} from './screens/request';
+import {paymentIdFrom, RequestSheet} from './screens/request';
 import {Account, Help, Notifications, Security} from './screens/settings';
 import {CatalogDetail, LinkDetail, NewCatalog, NewLink, NewProduct, ProductDetail, StudioTab} from './screens/studio';
 import {Header, IconButton, Row, Txt} from './ui/kit';
@@ -93,9 +93,6 @@ function Tabs({open}: {open: (id: string) => void}) {
     </View>
   );
 }
-
-/** bullpay://pay/{id} ou https://…/p/{id} */
-const paymentIdFrom = (url: string | null) => url?.match(/(?:\/\/pay\/|\/p\/)(pay_[A-Za-z0-9_-]+)/)?.[1];
 
 function Root() {
   const c = usePalette();

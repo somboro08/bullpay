@@ -19,10 +19,13 @@ const outcome: Partial<Record<Payment['status'], string>> = {
   FAILED: "Le paiement n'a pas abouti. Aucun montant n'est confirmé.",
 };
 
+/** bullpay://pay/{id} ou https://…/p/{id} */
+export const paymentIdFrom = (url: string | null) => url?.match(/(?:\/\/pay\/|\/p\/)(pay_[A-Za-z0-9_-]+)/)?.[1];
+
 /** Demande reçue. Elle est toujours relue sur le serveur ; la fermer ne l'annule pas. */
 export function RequestSheet({id, onClose}: {id: string; onClose: () => void}) {
   const c = usePalette();
-  const {biometricEnabled} = useSession();
+  const {biometricEnabled, user} = useSession();
   const [payment, setPayment] = useState<Payment>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,9 +36,11 @@ export function RequestSheet({id, onClose}: {id: string; onClose: () => void}) {
     try {
       setPayment(await api<Payment>(`/v1/me/payments/${encodeURIComponent(id)}`));
     } catch (e) {
-      setError((e as ApiError).status === 404 ? "Cette demande n'est pas adressée à votre numéro." : (e as Error).message);
+      setError((e as ApiError).status === 404
+        ? `Cette demande n'est pas adressée au numéro de ce compte (${user?.phone ?? 'inconnu'}). Vérifiez le numéro saisi à la commande.`
+        : (e as Error).message);
     }
-  }, [id]);
+  }, [id, user?.phone]);
 
   useEffect(() => {
     load();

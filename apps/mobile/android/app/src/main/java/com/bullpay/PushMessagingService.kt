@@ -29,7 +29,7 @@ class PushMessagingService : FirebaseMessagingService() {
 
         ensureChannel(this)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("bullpay://pay/${Uri.encode(paymentId)}"))
-            .setClass(this, MainActivity::class.java)
+            .setClass(this, SheetActivity::class.java)
         val pending = PendingIntent.getActivity(
             this, paymentId.hashCode(), open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

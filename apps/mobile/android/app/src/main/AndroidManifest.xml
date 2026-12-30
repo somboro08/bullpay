@@ -24,19 +24,46 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- bullpay://pay/{id} -->
+        </activity>
+
+        <!-- Liens de paiement : feuille flottante par-dessus l'application en cours. -->
+        <activity
+            android:name=".SheetActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/SheetTheme">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="bullpay" android:host="pay" />
             </intent-filter>
-            <!-- https://{domaine}/p/{id} ; le domaine réel reste à choisir -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="pay.bullpay.example" android:pathPrefix="/p/" />
+                <data android:scheme="https" android:host="${webHost}" android:pathPrefix="/p/" />
+            </intent-filter>
+        </activity>
+
+        <!-- Liens et produits partagés : page web dans une feuille flottante. -->
+        <activity
+            android:name=".LinkSheetActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/SheetTheme">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${webHost}" />
+                <data android:pathPrefix="/l/" />
+                <data android:pathPrefix="/produit/" />
+                <data android:pathPrefix="/c/" />
             </intent-filter>
         </activity>
 

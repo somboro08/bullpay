@@ -113,6 +113,13 @@ jobs:
             node -e 'require("fs").writeFileSync("apps/mobile/src/config.ts", "export const API_URL = " + JSON.stringify(process.env.API_URL) + ";\n")'
           fi
 
+      # La même clé d'un build à l'autre : Android n'ouvre les liens que pour une
+      # application dont le site publie l'empreinte (assetlinks.json).
+      - uses: actions/cache@v4
+        with:
+          path: apps/mobile/android/app/bullpay-debug.keystore
+          key: bullpay-test-keystore-v1
+
       # Release : le JavaScript est embarqué, l'APK s'ouvre sans serveur Metro.
       - name: Compile
         working-directory: apps/mobile/android

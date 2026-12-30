@@ -48,6 +48,8 @@ export async function setBaseUrl(url: string) {
 
 export async function restoreSession(signedOut: () => void): Promise<boolean> {
   onSignedOut = signedOut;
+  // La feuille flottante peut démarrer pendant un renouvellement de l'application.
+  await refreshing;
   baseUrl = (await native.secureGet('api_url')) || DEFAULT_URL;
   const raw = await native.secureGet('tokens');
   tokens = raw ? (JSON.parse(raw) as Tokens) : null;

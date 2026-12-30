@@ -16,5 +16,10 @@ func Normalize(raw string) (string, error) {
 	if !e164.MatchString(p) {
 		return "", apperr.Invalid("numéro invalide, format attendu : +2290102030405")
 	}
+	// Bénin : depuis fin 2024 les numéros ont 10 chiffres et commencent par 01.
+	// L'ancienne écriture à 8 chiffres désigne le même abonné.
+	if strings.HasPrefix(p, "+229") && len(p) == 12 {
+		p = "+22901" + p[4:]
+	}
 	return p, nil
 }

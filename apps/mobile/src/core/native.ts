@@ -12,6 +12,8 @@ interface Bridge {
   areNotificationsEnabled(): Promise<boolean>;
   openNotificationSettings(): Promise<boolean>;
   pickImage(): Promise<string>;
+  closeSheet(): Promise<boolean>;
+  openApp(): Promise<boolean>;
   showDemoPayment(delaySeconds: number): Promise<boolean>;
   getConstants(): {demo: boolean};
 }
@@ -37,6 +39,9 @@ export const native = {
   pickImage: async () => (bridge ? bridge.pickImage() : ''),
   /** Vrai seulement dans les builds de test. */
   demo: !!bridge?.getConstants?.().demo,
+  /** Ferme la feuille flottante et revient à l'application précédente. */
+  closeSheet: () => void bridge?.closeSheet(),
+  openApp: () => void bridge?.openApp(),
   showDemoPayment: async (seconds: number) => void (await bridge?.showDemoPayment(seconds)),
   async askNotifications() {
     if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
