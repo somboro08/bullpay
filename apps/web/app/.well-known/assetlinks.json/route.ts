@@ -1,5 +1,6 @@
 /** Autorise l'application Android à ouvrir les liens de ce site (App Links). */
-const DEFAULT_FINGERPRINTS = '';
+// Clé de l'APK de test produit par la CI (information publique).
+const DEFAULT_FINGERPRINTS = '5F:16:65:B4:B1:03:8D:FA:E8:10:D1:3D:74:A9:FC:35:84:EE:91:5C:71:54:E8:FC:47:AC:E7:FF:D1:64:2C:0A';
 
 export const dynamic = 'force-dynamic';
 
